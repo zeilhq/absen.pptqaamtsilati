@@ -35,4 +35,36 @@ return [
         ],
     ],
 
+    'whatsapp' => [
+        'enabled' => (bool) env('WA_ENABLED', false),
+        'base_url' => env('WA_API_URL', 'https://graph.facebook.com/v21.0'),
+        'token' => env('WA_API_TOKEN'),
+        'sender' => env('WA_PHONE_NUMBER_ID'),
+        'timeout' => (int) env('WA_TIMEOUT', 10),
+        'tries' => (int) env('WA_TRIES', 3),
+        'unrecorded' => [
+            'enabled' => (bool) env('WA_NOTIFY_UNRECORDED', false),
+            'grace_minutes' => (int) env('WA_UNRECORDED_GRACE', 15),
+        ],
+    ],
+
+    'telegram' => [
+        'enabled' => (bool) env('TELEGRAM_ENABLED', false),
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
+        'base_url' => env('TELEGRAM_BASE_URL', 'https://api.telegram.org'),
+        'timeout' => (int) env('TELEGRAM_TIMEOUT', 10),
+        'tries' => (int) env('TELEGRAM_TRIES', 3),
+    ],
+
+    'ai' => [
+        'enabled' => (bool) env('AI_ENABLED', false),
+        'base_url' => env('AI_BASE_URL', 'https://api.openai.com/v1'),
+        'api_key' => env('AI_API_KEY'),
+        'model' => env('AI_MODEL', 'gpt-4o-mini'),
+        'timeout' => (int) env('AI_TIMEOUT', 30),
+        'max_tool_rounds' => (int) env('AI_MAX_TOOL_ROUNDS', 6),
+        'max_history' => (int) env('AI_MAX_HISTORY', 20),
+    ],
+
 ];

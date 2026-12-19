@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Actions;
+
+use App\Enums\ApprovalStatus;
+use App\Enums\AttendanceSource;
+use App\Models\TeacherAttendance;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+
+final class RecordTeacherAttendanceAction
+{
+    /**
+     * Validate and store an immediately approved teacher attendance record.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public function handle(array $input, User $actor): TeacherAttendance
+    {
+        $data = Validator::make($input, [
+            'teacher_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'pengajar')],
+            'kbm_schedule_id' => ['nullable', 'integer', 'exists:kbm_schedules,id'],
+            'attendance_date' => ['required', 'date'],
+            'status' => ['required', Rule::in(['hadir', 'alfa', 'izin'])],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ])->validate();
+
+        $date = CarbonImmutable::parse($data['attendance_date'])->toDateString();
+        $scheduleId = $data['kbm_schedule_id'] ?? null;
+
+        $attendance = TeacherAttendance::query()
+            ->where('teacher_id', $data['teacher_id'])
+            ->whereDate('attendance_date', $date)
+            ->when(
+                $scheduleId,
+                fn ($query) => $query->where('kbm_schedule_id', $scheduleId),
+                fn ($query) => $query->whereNull('kbm_schedule_id'),
+            )
+            ->first();
+
+        $values = [
+            'status' => $data['status'],
+            'reason' => filled($data['reason'] ?? null) ? trim((string) $data['reason']) : null,
+            'source' => AttendanceSource::SupervisorInput,
+            'approval_status' => ApprovalStatus::Approved,
+            'input_by' => $actor->id,
+            'approved_by' => $actor->id,
+            'approval_notes' => null,
+        ];
+
+        if ($attendance && $attendance->source === AttendanceSource::SupervisorInput) {
+            $attendance->update($values);
+            $attendance->refresh();
+
+            return $attendance;
+        }
+
+        return TeacherAttendance::query()->updateOrCreate(
+            [
+                'teacher_id' => $data['teacher_id'],
+                'kbm_schedule_id' => $scheduleId,
+                'attendance_date' => $date,
+            ],
+            $values,
+        );
+    }
+}

@@ -3,55 +3,64 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
-use Database\Factories\UserFactory;
-use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
-use Laravel\Fortify\Contracts\PasskeyUser;
-use Laravel\Fortify\PasskeyAuthenticatable;
-use Laravel\Fortify\TwoFactorAuthenticatable;
 
 /**
  * @property int $id
  * @property string $name
+ * @property string|null $username
  * @property string $email
  * @property UserRole $role
- * @property string|null $team
- * @property string|null $job_title
- * @property Carbon|null $email_verified_at
+ * @property bool $is_active
+ * @property string|null $wa_number
+ * @property string|null $photo_path
+ * @property string|null $position
+ * @property string|null $division
+ * @property string|null $address
+ * @property string|null $telegram_chat_id
  * @property string $password
- * @property string|null $two_factor_secret
- * @property string|null $two_factor_recovery_codes
- * @property Carbon|null $two_factor_confirmed_at
- * @property string|null $remember_token
+ * @property Carbon|null $email_verified_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'role', 'team', 'job_title', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
-class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
+#[Fillable([
+    'name', 'username', 'email', 'role', 'is_active', 'wa_number', 'password', 'email_verified_at',
+    'photo_path', 'position', 'division', 'address', 'telegram_chat_id',
+])]
+#[Hidden(['password', 'remember_token'])]
+class User extends Authenticatable
 {
-    /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+    use HasFactory, Notifiable;
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => UserRole::class,
-            'two_factor_confirmed_at' => 'datetime',
+            'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     */
+    public function scopeActive(Builder $query): void
+    {
+        $query->where('is_active', true);
+    }
+
+    public function isRole(UserRole ...$roles): bool
+    {
+        return in_array($this->role, $roles, true);
     }
 
     public function isAdmin(): bool
@@ -60,10 +69,54 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
-     * @return HasMany<TimeEntry, $this>
+     * @return HasMany<TeachingGroup, $this>
      */
-    public function timeEntries(): HasMany
+    public function teachingGroups(): HasMany
     {
-        return $this->hasMany(TimeEntry::class);
+        return $this->hasMany(TeachingGroup::class, 'teacher_id');
+    }
+
+    /**
+     * @return HasMany<TeacherAttendance, $this>
+     */
+    public function teacherAttendances(): HasMany
+    {
+        return $this->hasMany(TeacherAttendance::class, 'teacher_id');
+    }
+
+    /**
+     * @return HasMany<AcademicGroupTeacher, $this>
+     */
+    public function academicGroupMemberships(): HasMany
+    {
+        return $this->hasMany(AcademicGroupTeacher::class, 'teacher_id');
+    }
+
+    /**
+     * Academic group ids the user belongs to. Empty array means "not restricted".
+     *
+     * @return array<int, int>
+     */
+    public function academicGroupIds(): array
+    {
+        return $this->academicGroups()->pluck('academic_groups.id')->all();
+    }
+
+    /**
+     * @return HasMany<AcademicGroup, $this>
+     */
+    public function ledAcademicGroups(): HasMany
+    {
+        return $this->hasMany(AcademicGroup::class, 'leader_id');
+    }
+
+    /**
+     * @return BelongsToMany<AcademicGroup, $this>
+     */
+    public function academicGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(AcademicGroup::class, 'academic_group_teachers', 'teacher_id', 'academic_group_id')
+            ->withPivot('is_own_group')
+            ->withTimestamps();
     }
 }

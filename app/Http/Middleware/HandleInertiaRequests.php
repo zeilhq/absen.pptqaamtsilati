@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\AcademicGroup;
+use App\Support\Period;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -10,17 +12,10 @@ class HandleInertiaRequests extends Middleware
     /**
      * The root template that's loaded on the first page visit.
      *
-     * @see https://inertiajs.com/server-side-setup#root-template
-     *
      * @var string
      */
     protected $rootView = 'app';
 
-    /**
-     * Determines the current asset version.
-     *
-     * @see https://inertiajs.com/asset-versioning
-     */
     public function version(Request $request): ?string
     {
         return parent::version($request);
@@ -29,19 +24,48 @@ class HandleInertiaRequests extends Middleware
     /**
      * Define the props that are shared by default.
      *
-     * @see https://inertiajs.com/shared-data
-     *
      * @return array<string, mixed>
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user ? [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'username' => $user->username,
+                    'email' => $user->email,
+                    'role' => $user->role->value,
+                    'role_label' => $user->role->label(),
+                    'wa_number' => $user->wa_number,
+                ] : null,
             ],
-            'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
+            ],
+            'period' => fn () => Period::fromRequest($request)->toArray(),
+            'academicGroups' => fn () => $user
+                ? AcademicGroup::query()
+                    ->orderBy('sort_order')
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'code'])
+                    ->map(fn (AcademicGroup $group): array => [
+                        'id' => $group->id,
+                        'name' => $group->name,
+                        'code' => $group->code,
+                    ])
+                    ->all()
+                : [],
+            'features' => [
+                'whatsapp' => (bool) config('services.whatsapp.enabled'),
+                'telegram' => (bool) config('services.telegram.enabled'),
+                'ai' => (bool) config('services.ai.enabled'),
+            ],
         ];
     }
 }

@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * @property int $id
+ * @property int $user_id
+ * @property string|null $title
+ */
+#[Fillable(['user_id', 'title'])]
+class AiConversation extends Model
+{
+    use HasFactory;
+
+    /**
+     * @return HasMany<AiMessage, $this>
+     */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(AiMessage::class)->orderBy('id');
+    }
+
+    /**
+     * @return HasMany<AiPendingAction, $this>
+     */
+    public function pendingActions(): HasMany
+    {
+        return $this->hasMany(AiPendingAction::class);
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+}
