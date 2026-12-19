@@ -31,6 +31,7 @@ class PromotionController extends Controller
     public function index(Request $request): Response
     {
         $year = (int) ($request->query('year') ?: now()->year);
+        $academicFilter = $request->integer('academic_group_id') ?: null;
         $user = $request->user();
         $academics = AcademicGroup::query()->with('leader:id,name')->withCount('currentStudents')->orderBy('sort_order')->orderBy('name')->get();
         $ledAcademicIds = $user->isAdmin() ? null : $user->ledAcademicGroups()->pluck('id')->all();
@@ -38,6 +39,7 @@ class PromotionController extends Controller
         $students = Student::query()
             ->with(['currentAcademicGroup:id,name,code', 'currentLevel:id,name', 'promotions' => fn ($q) => $q->where('year', $year)])
             ->when($ledAcademicIds !== null, fn ($q) => $q->whereIn('current_academic_group_id', $ledAcademicIds ?: [0]))
+            ->when($academicFilter, fn ($q) => $q->where('current_academic_group_id', $academicFilter))
             ->orderBy('name')
             ->get()
             ->map(function (Student $student) use ($academics, $user): ?array {
@@ -81,6 +83,7 @@ class PromotionController extends Controller
             ->with(['student:id,nis,name', 'fromAcademicGroup:id,name', 'toAcademicGroup:id,name', 'leader:id,name', 'admin:id,name'])
             ->where('year', $year)
             ->whereNotNull('promoted_at')
+            ->when($academicFilter, fn ($q) => $q->where('from_academic_group_id', $academicFilter))
             ->orderByDesc('promoted_at')
             ->get()
             ->map(fn (StudentPromotion $p): array => [

@@ -22,11 +22,13 @@ class AcademicController extends Controller
     public function index(Request $request): Response
     {
         $period = Period::fromRequest($request);
+        $academicFilter = $request->integer('academic_group_id') ?: null;
 
         $rows = StudentAttendance::query()
             ->join('teaching_groups', 'teaching_groups.id', '=', 'student_attendances.teaching_group_id')
             ->whereBetween('student_attendances.attendance_date', [$period->startBound(), $period->endBound()])
             ->whereNotNull('teaching_groups.academic_group_id')
+            ->when($academicFilter, fn ($q) => $q->where('teaching_groups.academic_group_id', $academicFilter))
             ->selectRaw('teaching_groups.academic_group_id as academic_group_id')
             ->selectRaw('sum(case when student_attendances.status = ? then 1 else 0 end) as hadir', ['hadir'])
             ->selectRaw('sum(case when student_attendances.status = ? then 1 else 0 end) as alfa', ['alfa'])
@@ -48,6 +50,7 @@ class AcademicController extends Controller
             'academics' => AcademicGroup::query()
                 ->with(['leader:id,name', 'levels', 'teachers' => fn ($q) => $q->orderBy('name')])
                 ->withCount(['teachingGroups', 'currentStudents'])
+                ->when($academicFilter, fn ($q) => $q->where('id', $academicFilter))
                 ->orderBy('sort_order')
                 ->orderBy('name')
                 ->get()
@@ -106,6 +109,7 @@ class AcademicController extends Controller
                 ])->all(),
             'schedules' => KbmSchedule::query()
                 ->whereNotNull('academic_group_id')
+                ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
                 ->orderBy('day_of_week')
                 ->orderBy('start_time')
                 ->get()

@@ -30,22 +30,33 @@ const toneStyle = computed<Record<string, string>>(() => {
     return { background: t.bg, color: t.fg };
 });
 
-const display = computed(() => (typeof props.value === 'number' ? formatNumber(props.value) : props.value));
+const display = computed(() =>
+    typeof props.value === 'number' ? formatNumber(props.value) : props.value,
+);
 </script>
 
 <template>
-    <div class="card card-pad card-enter relative overflow-hidden transition-colors hover:border-white/15" :style="{ '--delay': `${delay}ms` }">
-        <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-                <p class="text-[11px] font-semibold tracking-wider text-[#8a8a8a] uppercase">{{ label }}</p>
-                <p class="mono mt-2 text-2xl font-bold tracking-tight text-ink sm:text-[30px]">
-                    {{ display }}<span v-if="suffix" class="ml-1 text-sm font-semibold text-[#8a8a8a]">{{ suffix }}</span>
-                </p>
-                <p v-if="hint" class="mt-1.5 text-xs leading-relaxed text-[#8a8a8a]">{{ hint }}</p>
-            </div>
-            <div v-if="icon" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border border-white/6" :style="toneStyle">
-                <component :is="icon" class="h-5 w-5" />
-            </div>
+    <article
+        class="card card-enter flex flex-col gap-1.5 px-[18px] py-4 transition-colors hover:border-[color:var(--ink)]/20"
+        :style="{ '--delay': `${delay}ms` }"
+    >
+        <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted">
+            <component :is="icon" v-if="icon" class="h-[15px] w-[15px] shrink-0" />
+            <span>{{ label }}</span>
+        </span>
+        <p
+            class="font-display text-[clamp(24px,2.4vw,30px)] leading-[1.1] font-bold tracking-[-0.03em] text-ink"
+        >
+            {{ display
+            }}<span
+                v-if="suffix"
+                class="ml-1 text-[13px] font-semibold tracking-normal text-muted"
+                >{{ suffix }}</span
+            >
+        </p>
+        <div v-if="hint" class="mono flex items-center gap-2 text-[10.5px] text-muted">
+            <span class="inline-flex h-2 w-2 rounded-full" :style="{ background: toneStyle.fg }" />
+            <span>{{ hint }}</span>
         </div>
-    </div>
+    </article>
 </template>

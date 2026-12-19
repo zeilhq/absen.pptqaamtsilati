@@ -24,6 +24,7 @@ class GroupController extends Controller
     public function index(Request $request): Response
     {
         $period = Period::fromRequest($request);
+        $academicFilter = $request->integer('academic_group_id') ?: null;
 
         $attendanceRows = StudentAttendance::query()
             ->whereBetween('attendance_date', [$period->startBound(), $period->endBound()])
@@ -34,6 +35,7 @@ class GroupController extends Controller
 
         return Inertia::render('admin/Groups', [
             'period' => $period->toArray(),
+            'selectedAcademicId' => $academicFilter,
             'academicGroups' => AcademicGroup::query()
                 ->with(['teachers' => fn ($q) => $q->orderBy('name'), 'leader:id,name', 'levels'])
                 ->withCount('teachingGroups')
@@ -64,6 +66,7 @@ class GroupController extends Controller
                 ])->all(),
             'teachingGroups' => TeachingGroup::query()
                 ->with(['teacher', 'academicGroup', 'level', 'students' => fn ($q) => $q->orderBy('name')])
+                ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
                 ->orderBy('name')
                 ->get()
                 ->map(function (TeachingGroup $group) use ($attendanceRows): array {

@@ -19,14 +19,18 @@ class ReportController extends Controller
 {
     public function index(Request $request): Response
     {
+        $filters = $this->filters($request);
+        $academicFilter = $filters['academic_group_id'];
+
         return Inertia::render('admin/Reports', [
             'reportTypes' => collect(RecapReportBuilder::TYPES)
                 ->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])
                 ->values()
                 ->all(),
-            'filters' => $this->filters($request),
+            'filters' => $filters,
             'options' => [
                 'students' => Student::query()
+                    ->when($academicFilter, fn ($q) => $q->where('current_academic_group_id', $academicFilter))
                     ->orderBy('name')
                     ->get(['id', 'nis', 'name'])
                     ->map(fn (Student $s): array => ['id' => $s->id, 'label' => $s->name.' ('.$s->nis.')'])
@@ -38,6 +42,7 @@ class ReportController extends Controller
                     ->all(),
                 'teachingGroups' => TeachingGroup::query()
                     ->with('academicGroup:id,name')
+                    ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
                     ->orderBy('name')
                     ->get()
                     ->map(fn (TeachingGroup $g): array => [

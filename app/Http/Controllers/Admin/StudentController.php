@@ -23,7 +23,7 @@ class StudentController extends Controller
     public function index(Request $request): Response
     {
         $period = Period::fromRequest($request);
-        $marhalahFilter = $request->integer('marhalah') ?: null;
+        $marhalahFilter = $request->integer('academic_group_id') ?: ($request->integer('marhalah') ?: null);
 
         $students = Student::query()
             ->with(['teachingGroups.teacher', 'currentAcademicGroup', 'currentLevel'])

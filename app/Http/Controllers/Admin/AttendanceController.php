@@ -14,10 +14,16 @@ use Inertia\Response;
 
 class AttendanceController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        $academicFilter = $request->integer('academic_group_id') ?: null;
+
         return Inertia::render('admin/Attendance', [
-            'academics' => AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name']),
+            'academics' => AcademicGroup::query()
+                ->when($academicFilter, fn ($q) => $q->where('id', $academicFilter))
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'name']),
         ]);
     }
 
