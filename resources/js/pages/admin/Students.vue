@@ -1,12 +1,14 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import {
     AlertCircle,
     CalendarDays,
+    ChevronDown,
     ClipboardList,
     GraduationCap,
     Loader2,
+    Menu,
     Pencil,
     Plus,
     Search,
@@ -27,10 +29,13 @@ interface StudentRow {
     id: number;
     nis: string;
     name: string;
+    birth_place: string | null;
+    birth_date: string | null;
     status: string;
     status_label: string;
     photo_url: string | null;
     class_level: string | null;
+    dormitory: string | null;
     promotion_status: string;
     academic_group: { id: number; name: string } | null;
     level: { id: number; name: string } | null;
@@ -67,6 +72,8 @@ interface StudentDetail {
         id: number;
         nis: string;
         name: string;
+        birth_place: string | null;
+        birth_date: string | null;
         status: string;
         status_label: string;
         photo_url: string | null;
@@ -74,6 +81,7 @@ interface StudentDetail {
         parent_name: string | null;
         guardian_phone: string | null;
         class_level: string | null;
+        dormitory: string | null;
         promotion_status: string;
         academic_group: string | null;
         level: string | null;
@@ -85,11 +93,29 @@ interface StudentDetail {
         }>;
     };
     summary: { hadir: number; alfa: number; izin: number; total: number };
+    lifetimeSummary?: {
+        hadir: number;
+        alfa: number;
+        izin: number;
+        total: number;
+        hadir_percentage: number;
+    };
+    tradingTrend?: Array<{
+        month: string;
+        label: string;
+        hadir: number;
+        alfa: number;
+        izin: number;
+        total: number;
+        hadir_percentage: number;
+    }>;
     calendar: Record<string, DetailEntry[]>;
     tests: Record<string, DetailTest[]>;
 }
 
 const props = defineProps<{
+    readOnly?: boolean;
+    baseUrl?: string;
     students: StudentRow[];
     academicGroups: AcademicOption[];
     statusOptions: Array<{ value: string; label: string }>;
@@ -132,7 +158,7 @@ function reload(params: Record<string, string | number | undefined | null>, only
             query[key] = value;
         }
     }
-    router.get(studentRoutes.index.url(), query, {
+    router.get(props.baseUrl ?? studentRoutes.index.url(), query, {
         preserveScroll: true,
         preserveState: true,
         only,
@@ -176,19 +202,211 @@ function applyDetailFilter(next: Partial<Record<'start_date' | 'end_date' | 'mon
     });
 }
 
-const calendarDays = computed(() => {
-    if (!props.detail) {
+const selectedCalendarDate = ref<string>('');
+
+const monthCells = computed(() => {
+    const monthStr = props.detailFilters.month || '';
+    const match = /^(\d{4})-(\d{2})$/.exec(monthStr);
+    if (!match) {
         return [];
     }
-    return Object.entries(props.detail.calendar)
-        .sort((a, b) => b[0].localeCompare(a[0]))
-        .map(([date, entries]) => ({ date, entries }));
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7; // Senin = 0
+
+    const cells: Array<{
+        key: string;
+        date: string | null;
+        day: number | null;
+        entries: DetailEntry[];
+        tone: 'hadir' | 'alfa' | 'izin' | 'libur' | 'empty';
+    }> = [];
+
+    for (let i = 0; i < firstWeekday; i++) {
+        cells.push({ key: `pad-${i}`, date: null, day: null, entries: [], tone: 'empty' });
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+        const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const entries = props.detail?.calendar[dateKey] ?? [];
+        let tone: 'hadir' | 'alfa' | 'izin' | 'libur' | 'empty' = 'empty';
+        if (entries.some((e) => e.status === 'alfa')) {
+            tone = 'alfa';
+        } else if (entries.some((e) => e.status === 'izin')) {
+            tone = 'izin';
+        } else if (entries.some((e) => e.status === 'hadir')) {
+            tone = 'hadir';
+        } else if (entries.some((e) => e.status === 'libur')) {
+            tone = 'libur';
+        }
+        cells.push({ key: dateKey, date: dateKey, day, entries, tone });
+    }
+
+    return cells;
 });
 
-const activeTab = ref('profile');
+const selectedDayEntries = computed(() =>
+    selectedCalendarDate.value ? (props.detail?.calendar[selectedCalendarDate.value] ?? []) : [],
+);
+
+const monthlyAttendanceSummary = computed(() => {
+    const counts = { hadir: 0, alfa: 0, izin: 0, libur: 0, total: 0 };
+    if (!props.detail) {
+        return counts;
+    }
+    const prefix = props.detailFilters.month ? `${props.detailFilters.month}-` : '';
+    for (const [dateKey, entries] of Object.entries(props.detail.calendar)) {
+        if (prefix && !dateKey.startsWith(prefix)) {
+            continue;
+        }
+        for (const entry of entries) {
+            if (entry.status === 'hadir') {
+                counts.hadir++;
+                counts.total++;
+            } else if (entry.status === 'alfa') {
+                counts.alfa++;
+                counts.total++;
+            } else if (entry.status === 'izin') {
+                counts.izin++;
+                counts.total++;
+            } else if (entry.status === 'libur') {
+                counts.libur++;
+            }
+        }
+    }
+    return counts;
+});
+
+watch(
+    () => [props.detail?.student.id, props.detailFilters.month],
+    () => {
+        selectedCalendarDate.value = '';
+    },
+);
+watch(
+    () => props.detail?.student.id,
+    () => {
+        showStudentBio.value = false;
+        selectedTrendIdx.value = null;
+    },
+);
+
+function calendarCellClass(
+    tone: 'hadir' | 'alfa' | 'izin' | 'libur' | 'empty',
+    selected: boolean,
+): string {
+    const base = selected
+        ? 'ring-2 ring-[color:var(--accent)] ring-offset-1 ring-offset-[color:var(--surface)]'
+        : '';
+    if (tone === 'hadir') {
+        return `border-hadir/40 bg-hadir-soft text-hadir-ink font-bold ${base}`;
+    }
+    if (tone === 'alfa') {
+        return `border-alfa/40 bg-alfa-soft text-alfa-ink font-bold ${base}`;
+    }
+    if (tone === 'izin') {
+        return `border-izin/40 bg-izin-soft text-izin-ink font-bold ${base}`;
+    }
+    if (tone === 'libur') {
+        return `border-dashed border-[color:var(--muted)]/50 bg-[color:var(--surface-2)] text-ink font-semibold ${base}`;
+    }
+    return `border-line bg-[color:var(--surface-2)] text-muted ${base}`;
+}
+
+const activeTab = ref('stats');
+const selectedTrendIdx = ref<number | null>(null);
+const showStudentBio = ref(false);
+
+const ST_CHART_W = 520;
+const ST_CHART_H = 148;
+const ST_PAD_X = 24;
+const ST_PAD_Y = 18;
+
+const studentTradingPoints = computed(() => {
+    const rows = props.detail?.tradingTrend ?? [];
+    if (rows.length === 0) {
+        return [];
+    }
+    const plotW = ST_CHART_W - ST_PAD_X * 2;
+    const plotH = ST_CHART_H - ST_PAD_Y * 2;
+
+    return rows.map((item, idx) => {
+        const prev = idx > 0 ? rows[idx - 1] : null;
+        const delta = prev ? Number((item.hadir_percentage - prev.hadir_percentage).toFixed(1)) : 0;
+        const x = rows.length === 1 ? ST_CHART_W / 2 : ST_PAD_X + (idx / (rows.length - 1)) * plotW;
+        const y = ST_PAD_Y + ((100 - item.hadir_percentage) / 100) * plotH;
+        return {
+            ...item,
+            idx,
+            delta,
+            isUp: delta >= 0,
+            x,
+            y,
+        };
+    });
+});
+
+const studentTradingLine = computed(() =>
+    studentTradingPoints.value
+        .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+        .join(' '),
+);
+
+const studentTradingArea = computed(() => {
+    const pts = studentTradingPoints.value;
+    if (pts.length === 0) {
+        return '';
+    }
+    const baseY = ST_CHART_H - ST_PAD_Y;
+    if (pts.length === 1) {
+        return `M ${pts[0].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} Z`;
+    }
+    return `${studentTradingLine.value} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
+});
+
+const studentTradingUp = computed(() => {
+    const pts = studentTradingPoints.value;
+    if (pts.length < 2) {
+        return true;
+    }
+    return pts[pts.length - 1].hadir_percentage >= pts[0].hadir_percentage;
+});
+
+const activeStudentTrendPoint = computed(() => {
+    const pts = studentTradingPoints.value;
+    if (pts.length === 0) {
+        return null;
+    }
+    if (selectedTrendIdx.value !== null && pts[selectedTrendIdx.value]) {
+        return pts[selectedTrendIdx.value];
+    }
+    return pts[pts.length - 1];
+});
+const openTestAcademics = ref<Record<string, boolean>>({});
+
+function toggleTestAcademic(academic: string) {
+    openTestAcademics.value[academic] = !openTestAcademics.value[academic];
+}
+
+watch(
+    () => props.detail?.student.id,
+    () => {
+        openTestAcademics.value = {};
+    },
+);
 
 function statusChip(status: string) {
-    return status === 'hadir' ? 'chip-hadir' : status === 'alfa' ? 'chip-alfa' : 'chip-izin';
+    if (status === 'hadir') {
+        return 'chip-hadir';
+    }
+    if (status === 'alfa') {
+        return 'chip-alfa';
+    }
+    if (status === 'libur') {
+        return 'chip-neutral';
+    }
+    return 'chip-izin';
 }
 
 const form = reactive<{
@@ -196,11 +414,14 @@ const form = reactive<{
     id: number | null;
     nis: string;
     name: string;
+    birth_place: string;
+    birth_date: string;
     status: string;
     address: string;
     parent_name: string;
     guardian_phone: string;
     class_level: string;
+    dormitory: string;
     current_academic_group_id: string;
     current_level_id: string;
 }>({
@@ -208,11 +429,14 @@ const form = reactive<{
     id: null,
     nis: '',
     name: '',
+    birth_place: '',
+    birth_date: '',
     status: 'active',
     address: '',
     parent_name: '',
     guardian_phone: '',
     class_level: '',
+    dormitory: '',
     current_academic_group_id: '',
     current_level_id: '',
 });
@@ -232,11 +456,14 @@ function openForm(student?: StudentRow) {
     form.id = student?.id ?? null;
     form.nis = student?.nis ?? '';
     form.name = student?.name ?? '';
+    form.birth_place = student?.birth_place ?? '';
+    form.birth_date = student?.birth_date ?? '';
     form.status = student?.status ?? 'active';
     form.address = student?.address ?? '';
     form.parent_name = student?.parent_name ?? '';
     form.guardian_phone = student?.guardian_phone ?? '';
     form.class_level = student?.class_level ?? '';
+    form.dormitory = student?.dormitory ?? '';
     form.current_academic_group_id = student?.academic_group
         ? String(student.academic_group.id)
         : '';
@@ -247,7 +474,43 @@ function openForm(student?: StudentRow) {
     form.open = true;
 }
 
-function save() {
+async function compressToWebp(file: File, maxSize = 600, quality = 0.78): Promise<File> {
+    if (!file.type.startsWith('image/')) {
+        return file;
+    }
+
+    try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            bitmap.close();
+            return file;
+        }
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        bitmap.close();
+
+        const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, 'image/webp', quality),
+        );
+        if (!blob) {
+            return file;
+        }
+
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+        return new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+    } catch {
+        return file;
+    }
+}
+
+async function save() {
     if (busy.value) {
         return;
     }
@@ -256,19 +519,25 @@ function save() {
     const data = new FormData();
     data.append('nis', form.nis);
     data.append('name', form.name);
+    data.append('birth_place', form.birth_place);
+    data.append('birth_date', form.birth_date);
     data.append('status', form.status);
     data.append('address', form.address);
     data.append('parent_name', form.parent_name);
     data.append('guardian_phone', form.guardian_phone);
     data.append('class_level', form.class_level);
     data.append('current_academic_group_id', form.current_academic_group_id);
-    data.append('current_level_id', form.current_level_id);
+    const selectedAcademicName =
+        props.academicGroups.find((g) => g.id === Number(form.current_academic_group_id))?.name ??
+        '';
+    data.append('dormitory', selectedAcademicName || form.dormitory);
+    data.append('current_level_id', '');
     if (form.id) {
         data.append('_method', 'put');
     }
     const file = photoInput.value?.files?.[0];
     if (file) {
-        data.append('photo', file);
+        data.append('photo', await compressToWebp(file));
     }
     router.post(form.id ? studentRoutes.update.url(form.id) : studentRoutes.store.url(), data, {
         forceFormData: true,
@@ -305,7 +574,12 @@ function confirmDelete() {
         subtitle="Master data santri, ringkasan kehadiran, catatan bulanan, dan riwayat tes."
     >
         <template #actions>
-            <button type="button" class="btn btn-primary btn-motion" @click="openForm()">
+            <button
+                v-if="!readOnly"
+                type="button"
+                class="btn btn-primary btn-motion"
+                @click="openForm()"
+            >
                 <Plus class="h-4 w-4" /> Tambah Santri
             </button>
         </template>
@@ -313,36 +587,19 @@ function confirmDelete() {
         <div class="mb-3 flex flex-wrap items-center gap-2">
             <div class="relative min-w-[220px] flex-1 sm:max-w-sm">
                 <Search
-                    class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
                 />
                 <input
                     v-model="search"
                     type="search"
-                    class="input !pl-9"
+                    class="input h-[40px] !pl-9"
                     placeholder="Cari nama, NIS, atau akademik…"
                     aria-label="Cari santri"
                 />
             </div>
-            <select
-                v-model="marhalahFilter"
-                class="select !w-auto"
-                aria-label="Filter marhalah"
-                @change="applyMarhalah"
-            >
-                <option value="">Semua marhalah</option>
-                <option v-for="group in academicGroups" :key="group.id" :value="group.id">
-                    {{ group.name }}
-                </option>
-            </select>
-            <select v-model="statusFilter" class="select !w-auto" aria-label="Filter status">
-                <option value="">Semua status</option>
-                <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
-                    {{ opt.label }}
-                </option>
-            </select>
-            <span class="ml-auto text-xs text-slate-500"
-                >{{ filtered.length }} dari {{ students.length }} santri</span
-            >
+            <span class="chip chip-neutral mono ml-auto text-[11px]">
+                {{ filtered.length }} dari {{ students.length }} santri
+            </span>
         </div>
 
         <div class="card overflow-hidden">
@@ -350,20 +607,22 @@ function confirmDelete() {
                 v-if="filtered.length === 0"
                 class="flex flex-col items-center px-4 py-14 text-center"
             >
-                <GraduationCap class="h-10 w-10 text-slate-300" />
-                <p class="mt-2 text-sm font-semibold text-slate-600">Tidak ada santri ditemukan</p>
+                <GraduationCap class="h-10 w-10 text-muted opacity-60" />
+                <p class="mt-2 text-sm font-semibold text-ink">Tidak ada santri ditemukan</p>
+                <p class="mt-0.5 text-xs text-muted">
+                    Coba ubah kata kunci pencarian atau pilih akademik lain di atas.
+                </p>
             </div>
             <div v-else class="table-wrap">
                 <table class="table">
                     <thead>
                         <tr>
                             <th>Santri</th>
-                            <th>Marhalah / Level</th>
+                            <th>Asrama (Akademik)</th>
                             <th class="text-center">Hadir</th>
                             <th class="text-center">Alfa</th>
                             <th class="text-center">Izin</th>
-                            <th>Status</th>
-                            <th class="text-right">Aksi</th>
+                            <th v-if="!readOnly" class="text-right">Aksi</th>
                         </tr>
                     </thead>
                     <tbody v-stagger>
@@ -383,7 +642,7 @@ function confirmDelete() {
                                     />
                                     <div
                                         v-else
-                                        class="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-500"
+                                        class="flex h-9 w-9 items-center justify-center rounded-full bg-[color:var(--surface-2)] text-xs font-bold text-muted"
                                     >
                                         {{ student.name.slice(0, 2).toUpperCase() }}
                                     </div>
@@ -391,21 +650,18 @@ function confirmDelete() {
                                         <p class="truncate font-semibold text-ink">
                                             {{ student.name }}
                                         </p>
-                                        <p class="mono text-[11px] text-slate-500">
+                                        <p class="mono text-[11px] text-muted">
                                             {{ student.nis
                                             }}<span v-if="student.class_level">
-                                                • {{ student.class_level }}</span
+                                                • Kelas {{ student.class_level }}</span
                                             >
                                         </p>
                                     </div>
                                 </div>
                             </td>
                             <td>
-                                <p class="text-xs font-semibold text-slate-700">
-                                    {{ student.academic_group?.name ?? '—' }}
-                                </p>
-                                <p class="text-[11px] text-slate-500">
-                                    {{ student.level?.name ?? 'Belum ada level' }}
+                                <p class="text-xs font-semibold text-ink">
+                                    {{ student.academic_group?.name || student.dormitory || '—' }}
                                 </p>
                                 <span
                                     v-if="student.promotion_status === 'ready'"
@@ -413,25 +669,28 @@ function confirmDelete() {
                                     >Akan Naik Tingkat</span
                                 >
                             </td>
-                            <td class="mono text-center text-xs font-semibold text-hadir">
-                                {{ student.summary.hadir }}
-                            </td>
-                            <td class="mono text-center text-xs font-semibold text-alfa">
-                                {{ student.summary.alfa }}
-                            </td>
-                            <td class="mono text-center text-xs font-semibold text-izin">
-                                {{ student.summary.izin }}
-                            </td>
-                            <td>
+                            <td class="text-center">
                                 <span
-                                    class="chip"
-                                    :class="
-                                        student.status === 'active' ? 'chip-ok' : 'chip-neutral'
-                                    "
-                                    >{{ student.status_label }}</span
+                                    class="mono inline-flex min-w-[30px] items-center justify-center rounded-[7px] bg-hadir-soft px-2 py-1 text-xs font-bold text-hadir-ink"
                                 >
+                                    {{ student.summary.hadir }}
+                                </span>
                             </td>
-                            <td>
+                            <td class="text-center">
+                                <span
+                                    class="mono inline-flex min-w-[30px] items-center justify-center rounded-[7px] bg-alfa-soft px-2 py-1 text-xs font-bold text-alfa-ink"
+                                >
+                                    {{ student.summary.alfa }}
+                                </span>
+                            </td>
+                            <td class="text-center">
+                                <span
+                                    class="mono inline-flex min-w-[30px] items-center justify-center rounded-[7px] bg-izin-soft px-2 py-1 text-xs font-bold text-izin-ink"
+                                >
+                                    {{ student.summary.izin }}
+                                </span>
+                            </td>
+                            <td v-if="!readOnly">
                                 <div class="btn-pair justify-end" @click.stop>
                                     <button
                                         type="button"
@@ -468,37 +727,85 @@ function confirmDelete() {
             @close="closeDetail"
         >
             <div v-if="detail" class="space-y-4">
-                <div class="flex flex-wrap items-center gap-4 border-b border-line pb-4">
-                    <img
-                        v-if="detail.student.photo_url"
-                        :src="detail.student.photo_url"
-                        :alt="detail.student.name"
-                        class="h-16 w-16 rounded-2xl object-cover shadow-sm"
-                    />
-                    <div
-                        v-else
-                        class="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-xl font-bold text-slate-500"
-                    >
-                        {{ detail.student.name.slice(0, 2).toUpperCase() }}
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <h2 class="font-display text-lg font-bold text-ink">
-                            {{ detail.student.name }}
-                        </h2>
-                        <p class="mono text-sm text-slate-500">
-                            {{ detail.student.nis }} • {{ detail.student.class_level ?? '—' }}
-                        </p>
-                        <span
-                            v-if="detail.student.promotion_status === 'ready'"
-                            class="chip chip-warn mt-1 !py-0.5 !text-[10px]"
-                            >Akan Naik Tingkat</span
+                <!-- Box Nama + Data Diri -->
+                <div class="space-y-3 border-b border-line pb-4">
+                    <div class="flex flex-wrap items-center gap-4">
+                        <img
+                            v-if="detail.student.photo_url"
+                            :src="detail.student.photo_url"
+                            :alt="detail.student.name"
+                            class="h-16 w-16 rounded-2xl object-cover shadow-sm"
+                        />
+                        <div
+                            v-else
+                            class="flex h-16 w-16 items-center justify-center rounded-2xl bg-[color:var(--surface-2)] text-xl font-bold text-muted"
                         >
+                            {{ detail.student.name.slice(0, 2).toUpperCase() }}
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <h2 class="font-display text-lg font-bold text-ink">
+                                {{ detail.student.name }}
+                            </h2>
+                            <p class="mono text-sm text-muted">
+                                {{ detail.student.nis }} • {{ detail.student.class_level ?? '—' }}
+                            </p>
+                            <span
+                                v-if="detail.student.promotion_status === 'ready'"
+                                class="chip chip-warn mt-1 !py-0.5 !text-[10px]"
+                                >Akan Naik Tingkat</span
+                            >
+                        </div>
+                        <button
+                            type="button"
+                            class="btn btn-outline btn-icon !h-9 !w-9 shrink-0"
+                            :aria-expanded="showStudentBio"
+                            aria-label="Lihat data diri santri"
+                            title="Data diri santri"
+                            @click="showStudentBio = !showStudentBio"
+                        >
+                            <Menu class="h-4 w-4" />
+                        </button>
                     </div>
-                    <div class="flex flex-wrap gap-2 text-xs">
-                        <span class="chip chip-hadir">Hadir {{ detail.summary.hadir }}</span>
-                        <span class="chip chip-alfa">Alfa {{ detail.summary.alfa }}</span>
-                        <span class="chip chip-izin">Izin {{ detail.summary.izin }}</span>
-                    </div>
+
+                    <dl
+                        v-if="showStudentBio"
+                        class="grid gap-x-4 gap-y-2 rounded-xl border border-line bg-[color:var(--surface-2)]/50 px-3.5 py-2.5 text-[11px] sm:grid-cols-3"
+                    >
+                        <div>
+                            <dt class="text-muted">TTL</dt>
+                            <dd class="font-medium text-ink">
+                                {{
+                                    detail.student.birth_place || detail.student.birth_date
+                                        ? `${detail.student.birth_place || '—'}${detail.student.birth_date ? `, ${formatDate(detail.student.birth_date)}` : ''}`
+                                        : '—'
+                                }}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-muted">Asrama / Akademik</dt>
+                            <dd class="font-medium text-ink">
+                                {{ detail.student.dormitory || '—' }}
+                                <span v-if="detail.student.academic_group">
+                                    · {{ detail.student.academic_group }}
+                                </span>
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-muted">Wali / No. WA</dt>
+                            <dd class="font-medium text-ink">
+                                {{ detail.student.parent_name || '—' }}
+                                <span v-if="detail.student.guardian_phone" class="mono text-muted">
+                                    ({{ detail.student.guardian_phone }})
+                                </span>
+                            </dd>
+                        </div>
+                        <div class="sm:col-span-3">
+                            <dt class="text-muted">Alamat</dt>
+                            <dd class="font-medium text-ink">
+                                {{ detail.student.address || '—' }}
+                            </dd>
+                        </div>
+                    </dl>
                 </div>
 
                 <!-- Slider / Tab Selector -->
@@ -506,10 +813,10 @@ function confirmDelete() {
                     <button
                         type="button"
                         class="btn btn-sm"
-                        :class="activeTab === 'profile' ? 'btn-primary' : 'btn-outline'"
-                        @click="activeTab = 'profile'"
+                        :class="activeTab === 'stats' ? 'btn-primary' : 'btn-outline'"
+                        @click="activeTab = 'stats'"
                     >
-                        Data Pribadi
+                        Statistik
                     </button>
                     <button
                         type="button"
@@ -529,51 +836,199 @@ function confirmDelete() {
                     </button>
                 </div>
 
-                <!-- Slider Content -->
-                <div class="min-h-[280px]">
-                    <!-- Tab 1: Profile -->
-                    <div v-if="activeTab === 'profile'" class="space-y-4">
-                        <div class="card card-pad bg-slate-50/50">
-                            <dl class="grid gap-x-4 gap-y-3 text-xs sm:grid-cols-2">
-                                <div class="sm:col-span-2">
-                                    <dt class="text-slate-500">Alamat</dt>
-                                    <dd class="font-medium text-ink">
-                                        {{ detail.student.address || '—' }}
-                                    </dd>
+                <!-- Slider Content (solid fixed height, inner scroll) -->
+                <div class="h-[380px] overflow-y-auto pr-1">
+                    <!-- Tab 1: Statistik Selama Menjadi Santri (Trading) -->
+                    <div v-if="activeTab === 'stats'" class="space-y-3.5">
+                        <div class="grid grid-cols-4 gap-2 text-center">
+                            <div
+                                class="rounded-xl border border-line bg-[color:var(--surface-2)]/50 p-2.5"
+                            >
+                                <p class="text-[10px] text-muted">Kehadiran</p>
+                                <p
+                                    class="font-display text-base font-bold"
+                                    :class="studentTradingUp ? 'text-hadir-ink' : 'text-alfa-ink'"
+                                >
+                                    {{ detail.lifetimeSummary?.hadir_percentage ?? 0 }}%
+                                </p>
+                            </div>
+                            <div
+                                class="rounded-xl border border-line bg-[color:var(--surface-2)]/50 p-2.5"
+                            >
+                                <p class="text-[10px] text-muted">Total Hadir</p>
+                                <p class="mono text-base font-bold text-hadir-ink">
+                                    {{ detail.lifetimeSummary?.hadir ?? 0 }}
+                                </p>
+                            </div>
+                            <div
+                                class="rounded-xl border border-line bg-[color:var(--surface-2)]/50 p-2.5"
+                            >
+                                <p class="text-[10px] text-muted">Total Alfa</p>
+                                <p class="mono text-base font-bold text-alfa-ink">
+                                    {{ detail.lifetimeSummary?.alfa ?? 0 }}
+                                </p>
+                            </div>
+                            <div
+                                class="rounded-xl border border-line bg-[color:var(--surface-2)]/50 p-2.5"
+                            >
+                                <p class="text-[10px] text-muted">Total Izin</p>
+                                <p class="mono text-base font-bold text-izin-ink">
+                                    {{ detail.lifetimeSummary?.izin ?? 0 }}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div
+                            class="space-y-3 rounded-[12px] border border-line bg-[color:var(--surface-2)]/40 p-3.5"
+                        >
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="text-xs font-bold text-ink">
+                                    Tren Kehadiran Selama Menjadi Santri
+                                </p>
+                                <span
+                                    v-if="activeStudentTrendPoint"
+                                    class="mono text-[11px] font-semibold text-muted"
+                                >
+                                    {{ activeStudentTrendPoint.label }}:
+                                    <strong class="text-ink">
+                                        {{ activeStudentTrendPoint.hadir_percentage }}%
+                                    </strong>
+                                    ({{ activeStudentTrendPoint.hadir }}H ·
+                                    {{ activeStudentTrendPoint.alfa }}A ·
+                                    {{ activeStudentTrendPoint.izin }}I)
+                                </span>
+                            </div>
+
+                            <div
+                                v-if="studentTradingPoints.length === 0"
+                                class="py-10 text-center text-xs text-muted"
+                            >
+                                Belum ada riwayat absensi untuk ditampilkan.
+                            </div>
+
+                            <template v-else>
+                                <svg
+                                    :viewBox="`0 0 ${ST_CHART_W} ${ST_CHART_H}`"
+                                    class="h-[148px] w-full overflow-visible"
+                                    role="img"
+                                    aria-label="Grafik trading kehadiran santri"
+                                >
+                                    <defs>
+                                        <linearGradient
+                                            id="studentTradingGrad"
+                                            x1="0"
+                                            y1="0"
+                                            x2="0"
+                                            y2="1"
+                                        >
+                                            <stop
+                                                offset="0%"
+                                                :stop-color="
+                                                    studentTradingUp
+                                                        ? 'var(--hadir)'
+                                                        : 'var(--alfa)'
+                                                "
+                                                stop-opacity="0.28"
+                                            />
+                                            <stop
+                                                offset="100%"
+                                                :stop-color="
+                                                    studentTradingUp
+                                                        ? 'var(--hadir)'
+                                                        : 'var(--alfa)'
+                                                "
+                                                stop-opacity="0.02"
+                                            />
+                                        </linearGradient>
+                                    </defs>
+                                    <g v-for="level in [0, 50, 100]" :key="level">
+                                        <line
+                                            :x1="ST_PAD_X"
+                                            :x2="ST_CHART_W - ST_PAD_X"
+                                            :y1="
+                                                ST_PAD_Y +
+                                                ((100 - level) / 100) * (ST_CHART_H - ST_PAD_Y * 2)
+                                            "
+                                            :y2="
+                                                ST_PAD_Y +
+                                                ((100 - level) / 100) * (ST_CHART_H - ST_PAD_Y * 2)
+                                            "
+                                            stroke="var(--line)"
+                                            stroke-dasharray="3 3"
+                                        />
+                                        <text
+                                            x="2"
+                                            :y="
+                                                ST_PAD_Y +
+                                                ((100 - level) / 100) *
+                                                    (ST_CHART_H - ST_PAD_Y * 2) +
+                                                3
+                                            "
+                                            class="mono fill-[var(--muted)] text-[9px]"
+                                        >
+                                            {{ level }}%
+                                        </text>
+                                    </g>
+                                    <path :d="studentTradingArea" fill="url(#studentTradingGrad)" />
+                                    <path
+                                        :d="studentTradingLine"
+                                        fill="none"
+                                        :stroke="studentTradingUp ? 'var(--hadir)' : 'var(--alfa)'"
+                                        stroke-width="2.5"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                    />
+                                    <g
+                                        v-for="pt in studentTradingPoints"
+                                        :key="pt.month"
+                                        class="cursor-pointer"
+                                        @click="selectedTrendIdx = pt.idx"
+                                    >
+                                        <circle
+                                            :cx="pt.x"
+                                            :cy="pt.y"
+                                            :r="activeStudentTrendPoint?.idx === pt.idx ? 5.5 : 3.5"
+                                            :fill="pt.isUp ? 'var(--hadir)' : 'var(--alfa)'"
+                                            stroke="var(--surface)"
+                                            stroke-width="2"
+                                        />
+                                    </g>
+                                </svg>
+
+                                <div class="flex gap-2 overflow-x-auto pb-1">
+                                    <button
+                                        v-for="pt in studentTradingPoints"
+                                        :key="`st-box-${pt.month}`"
+                                        type="button"
+                                        class="min-w-[82px] shrink-0 cursor-pointer rounded-xl border px-2.5 py-1.5 text-left transition-colors"
+                                        :class="
+                                            activeStudentTrendPoint?.idx === pt.idx
+                                                ? 'border-[color:var(--accent)] bg-[color:var(--surface)]'
+                                                : 'border-line bg-[color:var(--surface)]/60 hover:border-[color:var(--ink)]/25'
+                                        "
+                                        @click="selectedTrendIdx = pt.idx"
+                                    >
+                                        <p class="mono text-[10px] text-muted">{{ pt.label }}</p>
+                                        <p class="mono text-xs font-bold text-ink">
+                                            {{ pt.hadir_percentage }}%
+                                        </p>
+                                        <p
+                                            class="mono text-[10px] font-semibold"
+                                            :class="pt.isUp ? 'text-hadir-ink' : 'text-alfa-ink'"
+                                        >
+                                            {{ pt.delta >= 0 ? `+${pt.delta}` : pt.delta }}%
+                                        </p>
+                                    </button>
                                 </div>
-                                <div>
-                                    <dt class="text-slate-500">Orang Tua / Wali</dt>
-                                    <dd class="font-medium text-ink">
-                                        {{ detail.student.parent_name || '—' }}
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt class="text-slate-500">No. HP Wali</dt>
-                                    <dd class="mono font-medium text-ink">
-                                        {{ detail.student.guardian_phone || '—' }}
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt class="text-slate-500">Marhalah</dt>
-                                    <dd class="font-medium text-ink">
-                                        {{ detail.student.academic_group || '—' }}
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt class="text-slate-500">Level</dt>
-                                    <dd class="font-medium text-ink">
-                                        {{ detail.student.level || '—' }}
-                                    </dd>
-                                </div>
-                            </dl>
+                            </template>
                         </div>
                     </div>
 
-                    <!-- Tab 2: Calendar -->
+                    <!-- Tab 2: Calendar (kotak tanggal berwarna sesuai kehadiran) -->
                     <div v-else-if="activeTab === 'calendar'" class="space-y-3">
-                        <div class="flex items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
                             <h3 class="section-title flex items-center gap-2">
-                                <CalendarDays class="h-4 w-4 text-slate-400" /> Kalender Setoran
+                                <CalendarDays class="h-4 w-4 text-muted" /> Kalender Setoran
                             </h3>
                             <input
                                 id="dt-month"
@@ -587,144 +1042,236 @@ function confirmDelete() {
                                 "
                             />
                         </div>
+
+                        <!-- Legend -->
+                        <div class="flex flex-wrap items-center gap-3 text-[11px] text-muted">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="h-2.5 w-2.5 rounded-[3px] bg-hadir" /> Hadir
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="h-2.5 w-2.5 rounded-[3px] bg-izin" /> Izin
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="h-2.5 w-2.5 rounded-[3px] bg-alfa" /> Alfa
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span
+                                    class="h-2.5 w-2.5 rounded-[3px] border border-line bg-[color:var(--surface-2)]"
+                                />
+                                Kosong
+                            </span>
+                        </div>
+
+                        <!-- Weekday headers -->
                         <div
-                            v-if="calendarDays.length === 0"
-                            class="py-10 text-center text-xs text-slate-400"
+                            class="grid grid-cols-7 gap-1.5 text-center text-[10px] font-bold tracking-wide text-muted uppercase"
                         >
-                            Belum ada catatan bulan ini.
+                            <span>Sen</span>
+                            <span>Sel</span>
+                            <span>Rab</span>
+                            <span>Kam</span>
+                            <span>Jum</span>
+                            <span>Sab</span>
+                            <span>Min</span>
                         </div>
-                        <div v-else class="max-h-[320px] space-y-2 overflow-y-auto pr-1">
-                            <div
-                                v-for="day in calendarDays"
-                                :key="day.date"
-                                class="rounded-xl border border-line px-3 py-2"
+
+                        <!-- Date boxes -->
+                        <div class="grid grid-cols-7 gap-1.5">
+                            <template v-for="cell in monthCells" :key="cell.key">
+                                <div v-if="!cell.date" class="aspect-square" />
+                                <button
+                                    v-else
+                                    type="button"
+                                    class="mono flex aspect-square cursor-pointer items-center justify-center rounded-[9px] border text-xs transition-transform active:scale-95"
+                                    :class="
+                                        calendarCellClass(
+                                            cell.tone,
+                                            selectedCalendarDate === cell.date,
+                                        )
+                                    "
+                                    :title="formatDate(cell.date)"
+                                    @click="
+                                        selectedCalendarDate =
+                                            selectedCalendarDate === cell.date ? '' : cell.date
+                                    "
+                                >
+                                    {{ cell.day }}
+                                </button>
+                            </template>
+                        </div>
+
+                        <!-- Selected date details -->
+                        <div
+                            v-if="selectedCalendarDate"
+                            class="anim-rise rounded-[12px] border border-line bg-[color:var(--surface-2)] p-3.5"
+                        >
+                            <p class="text-xs font-bold text-ink">
+                                {{ formatDate(selectedCalendarDate) }}
+                            </p>
+                            <p
+                                v-if="selectedDayEntries.length === 0"
+                                class="mt-1.5 text-xs text-muted"
                             >
-                                <p class="text-[11px] font-bold text-slate-700">
-                                    {{ formatDate(day.date) }}
-                                </p>
-                                <ul class="mt-1 space-y-1">
-                                    <li
-                                        v-for="entry in day.entries"
-                                        :key="entry.id"
-                                        class="text-xs"
+                                Tidak ada catatan kehadiran pada tanggal ini.
+                            </p>
+                            <ul v-else class="mt-2 space-y-2 divide-y divide-[color:var(--line)]">
+                                <li
+                                    v-for="entry in selectedDayEntries"
+                                    :key="entry.id"
+                                    class="pt-2 text-xs first:pt-0"
+                                >
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span
+                                            class="chip !px-2 !py-0.5 !text-[10px] font-bold uppercase"
+                                            :class="statusChip(entry.status)"
+                                        >
+                                            {{ entry.status }}
+                                        </span>
+                                        <span v-if="entry.time" class="mono text-[10px] text-muted">
+                                            {{ entry.time }}
+                                        </span>
+                                        <span v-if="entry.group" class="text-[10px] text-muted">
+                                            • {{ entry.group }}
+                                        </span>
+                                    </div>
+                                    <p v-if="entry.setoran" class="mt-1 leading-snug text-ink">
+                                        {{ entry.setoran }}
+                                    </p>
+                                    <p
+                                        v-if="entry.notes"
+                                        class="mt-0.5 text-[11px] italic text-muted"
                                     >
-                                        <div class="flex items-center gap-1.5">
-                                            <span
-                                                class="chip !py-0 !px-1.5 !text-[10px] uppercase font-bold"
-                                                :class="statusChip(entry.status)"
-                                                >{{ entry.status }}</span
-                                            >
-                                            <span
-                                                v-if="entry.time"
-                                                class="mono text-[10px] text-slate-400"
-                                                >{{ entry.time }}</span
-                                            >
-                                        </div>
-                                        <p
-                                            v-if="entry.setoran"
-                                            class="mt-1 text-slate-700 leading-tight"
-                                        >
-                                            {{ entry.setoran }}
-                                        </p>
-                                        <p
-                                            v-if="entry.notes"
-                                            class="mt-0.5 text-[11px] italic text-slate-500"
-                                        >
-                                            {{ entry.notes }}
-                                        </p>
-                                    </li>
-                                </ul>
-                            </div>
+                                        {{ entry.notes }}
+                                    </p>
+                                </li>
+                            </ul>
                         </div>
+                        <p v-else class="text-center text-[11px] text-muted">
+                            Klik salah satu kotak tanggal untuk melihat detail kehadiran & setoran.
+                        </p>
                     </div>
 
-                    <!-- Tab 3: Tests -->
+                    <!-- Tab 3: Tests (accordion box per academic) -->
                     <div v-else-if="activeTab === 'tests'" class="space-y-3">
                         <h3 class="section-title flex items-center gap-2">
-                            <ClipboardList class="h-4 w-4 text-slate-400" /> Riwayat Tes
+                            <ClipboardList class="h-4 w-4 text-muted" /> Riwayat Tes
                         </h3>
                         <div
                             v-if="Object.keys(detail.tests).length === 0"
-                            class="py-10 text-center text-xs text-slate-400"
+                            class="py-10 text-center text-xs text-muted"
                         >
                             Belum ada riwayat tes.
                         </div>
-                        <div v-else class="max-h-[320px] space-y-3 overflow-y-auto pr-1">
-                            <div v-for="(tests, academic) in detail.tests" :key="academic">
-                                <p
-                                    class="mb-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase"
+                        <div v-else class="space-y-2.5">
+                            <div
+                                v-for="(tests, academic) in detail.tests"
+                                :key="academic"
+                                class="overflow-hidden rounded-[12px] border border-line bg-[color:var(--surface-2)]"
+                            >
+                                <button
+                                    type="button"
+                                    class="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.03]"
+                                    :aria-expanded="!!openTestAcademics[String(academic)]"
+                                    @click="toggleTestAcademic(String(academic))"
                                 >
-                                    {{ academic }}
-                                </p>
-                                <ul class="space-y-1.5">
-                                    <li
-                                        v-for="test in tests"
-                                        :key="test.id"
-                                        class="rounded-xl border border-line px-3 py-2 text-xs"
-                                    >
-                                        <div class="flex items-center justify-between gap-2">
-                                            <span class="font-semibold text-ink"
-                                                >{{ test.test_name }}
-                                                <span class="text-slate-400"
-                                                    >(Tes ke-{{ test.attempt_number }})</span
-                                                ></span
+                                    <div class="flex min-w-0 items-center gap-2">
+                                        <span class="truncate text-sm font-bold text-ink">
+                                            {{ academic }}
+                                        </span>
+                                        <span
+                                            class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]"
+                                        >
+                                            {{ tests.length }} tes
+                                        </span>
+                                    </div>
+                                    <ChevronDown
+                                        class="h-4 w-4 shrink-0 text-muted transition-transform duration-300"
+                                        :class="{
+                                            'rotate-180': openTestAcademics[String(academic)],
+                                        }"
+                                    />
+                                </button>
+
+                                <div
+                                    class="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                    :class="
+                                        openTestAcademics[String(academic)]
+                                            ? 'grid-rows-[1fr]'
+                                            : 'grid-rows-[0fr]'
+                                    "
+                                >
+                                    <div class="overflow-hidden">
+                                        <ul
+                                            class="divide-y divide-[color:var(--line)] border-t border-line bg-surface px-4"
+                                        >
+                                            <li
+                                                v-for="test in tests"
+                                                :key="test.id"
+                                                class="py-2.5 text-xs"
                                             >
-                                            <span
-                                                class="chip !py-0.5 !text-[10px]"
-                                                :class="
-                                                    test.result === 'lulus'
-                                                        ? 'chip-ok'
-                                                        : test.result === 'gagal'
-                                                          ? 'chip-danger'
-                                                          : 'chip-warn'
-                                                "
-                                                >{{ test.result_label }}</span
-                                            >
-                                        </div>
-                                        <p class="mt-1 text-slate-500">
-                                            {{ formatDate(test.test_date)
-                                            }}<span v-if="test.score">
-                                                • Nilai {{ test.score }}</span
-                                            >
-                                        </p>
-                                    </li>
-                                </ul>
+                                                <div
+                                                    class="flex items-center justify-between gap-2"
+                                                >
+                                                    <span class="font-semibold text-ink">
+                                                        {{ test.test_name }}
+                                                        <span class="text-muted">
+                                                            (Tes ke-{{ test.attempt_number }})
+                                                        </span>
+                                                    </span>
+                                                    <span
+                                                        class="chip !py-0.5 !text-[10px]"
+                                                        :class="
+                                                            test.result === 'lulus'
+                                                                ? 'chip-ok'
+                                                                : test.result === 'gagal'
+                                                                  ? 'chip-danger'
+                                                                  : 'chip-warn'
+                                                        "
+                                                    >
+                                                        {{ test.result_label }}
+                                                    </span>
+                                                </div>
+                                                <p class="mt-1 text-muted">
+                                                    {{ formatDate(test.test_date) }}
+                                                    <span v-if="test.score">
+                                                        • Nilai {{ test.score }}
+                                                    </span>
+                                                </p>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
             <template #footer>
-                <div class="flex justify-between gap-3 w-full">
-                    <div class="flex gap-2">
-                        <div>
-                            <input
-                                id="dt-start"
-                                type="date"
-                                class="input !py-1 text-xs"
-                                :value="detailFilters.start_date"
-                                @change="
-                                    applyDetailFilter({
-                                        start_date: ($event.target as HTMLInputElement).value,
-                                    })
-                                "
-                                title="Dari tanggal"
-                            />
-                        </div>
-                        <div>
-                            <input
-                                id="dt-end"
-                                type="date"
-                                class="input !py-1 text-xs"
-                                :value="detailFilters.end_date"
-                                @change="
-                                    applyDetailFilter({
-                                        end_date: ($event.target as HTMLInputElement).value,
-                                    })
-                                "
-                                title="Sampai tanggal"
-                            />
-                        </div>
+                <div
+                    class="flex w-full flex-wrap items-center gap-3"
+                    :class="activeTab === 'calendar' ? 'justify-between' : 'justify-end'"
+                >
+                    <div
+                        v-if="activeTab === 'calendar'"
+                        class="flex flex-wrap items-center gap-1.5 text-xs font-semibold"
+                    >
+                        <span class="chip chip-hadir mono"
+                            >Hadir {{ monthlyAttendanceSummary.hadir }}</span
+                        >
+                        <span class="chip chip-alfa mono"
+                            >Alfa {{ monthlyAttendanceSummary.alfa }}</span
+                        >
+                        <span class="chip chip-izin mono"
+                            >Izin {{ monthlyAttendanceSummary.izin }}</span
+                        >
+                        <span
+                            v-if="monthlyAttendanceSummary.libur > 0"
+                            class="chip chip-neutral mono"
+                            >Libur {{ monthlyAttendanceSummary.libur }}</span
+                        >
+                        <span class="chip chip-neutral mono"
+                            >Total {{ monthlyAttendanceSummary.total }}</span
+                        >
                     </div>
                     <button type="button" class="btn btn-outline" @click="closeDetail">
                         Tutup
@@ -743,7 +1290,7 @@ function confirmDelete() {
             <form class="space-y-3" @submit.prevent="save">
                 <div
                     v-if="error"
-                    class="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+                    class="rounded-xl bg-alfa-soft px-3 py-2 text-xs font-medium text-alfa-ink"
                 >
                     <AlertCircle class="mr-1 inline h-3.5 w-3.5" />{{ error }}
                 </div>
@@ -773,21 +1320,30 @@ function confirmDelete() {
                 </div>
                 <div class="grid gap-3 sm:grid-cols-3">
                     <div>
-                        <label class="label" for="st-class">Jenjang (MI/MTs/MA)</label>
-                        <select id="st-class" v-model="form.class_level" class="select">
-                            <option value="">—</option>
-                            <option value="MI">MI</option>
-                            <option value="MTs">MTs</option>
-                            <option value="MA">MA</option>
-                        </select>
+                        <label class="label" for="st-birth-place">Tempat Lahir</label>
+                        <input
+                            id="st-birth-place"
+                            v-model="form.birth_place"
+                            class="input"
+                            maxlength="100"
+                            placeholder="Kota lahir"
+                        />
                     </div>
                     <div>
-                        <label class="label" for="st-academic">Marhalah</label>
+                        <label class="label" for="st-birth-date">Tanggal Lahir</label>
+                        <input
+                            id="st-birth-date"
+                            v-model="form.birth_date"
+                            type="date"
+                            class="input"
+                        />
+                    </div>
+                    <div>
+                        <label class="label" for="st-academic">Asrama (Akademik)</label>
                         <select
                             id="st-academic"
                             v-model="form.current_academic_group_id"
                             class="select"
-                            @change="form.current_level_id = ''"
                         >
                             <option value="">—</option>
                             <option
@@ -799,20 +1355,28 @@ function confirmDelete() {
                             </option>
                         </select>
                     </div>
-                    <div>
-                        <label class="label" for="st-level">Level</label>
-                        <select
-                            id="st-level"
-                            v-model="form.current_level_id"
-                            class="select"
-                            :disabled="formLevels.length === 0"
-                        >
-                            <option value="">—</option>
-                            <option v-for="level in formLevels" :key="level.id" :value="level.id">
-                                {{ level.name }}
-                            </option>
-                        </select>
-                    </div>
+                </div>
+                <div>
+                    <label class="label" for="st-class">Kelas / Jenjang</label>
+                    <input
+                        id="st-class"
+                        v-model="form.class_level"
+                        list="class-level-options"
+                        class="input"
+                        maxlength="20"
+                        placeholder="1, 2, MI, MTs, MA"
+                    />
+                    <datalist id="class-level-options">
+                        <option value="1" />
+                        <option value="2" />
+                        <option value="3" />
+                        <option value="4" />
+                        <option value="5" />
+                        <option value="6" />
+                        <option value="MI" />
+                        <option value="MTs" />
+                        <option value="MA" />
+                    </datalist>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div>
@@ -845,29 +1409,15 @@ function confirmDelete() {
                         maxlength="500"
                     />
                 </div>
-                <div class="grid gap-3 sm:grid-cols-2">
-                    <div>
-                        <label class="label" for="st-status">Status</label>
-                        <select id="st-status" v-model="form.status" class="select">
-                            <option
-                                v-for="opt in statusOptions"
-                                :key="opt.value"
-                                :value="opt.value"
-                            >
-                                {{ opt.label }}
-                            </option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="label" for="st-photo">Foto Santri (opsional)</label>
-                        <input
-                            id="st-photo"
-                            ref="photoInput"
-                            type="file"
-                            accept="image/*"
-                            class="input !py-1.5 text-xs"
-                        />
-                    </div>
+                <div>
+                    <label class="label" for="st-photo">Foto Santri (opsional)</label>
+                    <input
+                        id="st-photo"
+                        ref="photoInput"
+                        type="file"
+                        accept="image/*"
+                        class="input !py-1.5 text-xs"
+                    />
                 </div>
             </form>
             <template #footer>
@@ -899,7 +1449,7 @@ function confirmDelete() {
             max-width="max-w-md"
             @close="confirmDialog.open = false"
         >
-            <p class="text-sm leading-relaxed text-slate-600">
+            <p class="text-sm leading-relaxed text-ink">
                 Hapus <strong>{{ confirmDialog.student?.name }}</strong> ({{
                     confirmDialog.student?.nis
                 }})? Santri yang memiliki kelompok, riwayat absensi, atau tes tidak dapat dihapus —

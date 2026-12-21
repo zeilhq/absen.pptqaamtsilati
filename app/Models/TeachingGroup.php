@@ -45,6 +45,14 @@ class TeachingGroup extends Model
     }
 
     /**
+     * @return BelongsToMany<User, $this>
+     */
+    public function teachers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'teaching_group_teachers')->withTimestamps();
+    }
+
+    /**
      * @return BelongsToMany<Student, $this>
      */
     public function students(): BelongsToMany
@@ -58,5 +66,13 @@ class TeachingGroup extends Model
     public function attendances(): HasMany
     {
         return $this->hasMany(StudentAttendance::class);
+    }
+
+    /**
+     * @return HasMany<TeacherSubstitution, $this>
+     */
+    public function substitutions(): HasMany
+    {
+        return $this->hasMany(TeacherSubstitution::class);
     }
 }

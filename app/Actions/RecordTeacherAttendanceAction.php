@@ -17,18 +17,34 @@ final class RecordTeacherAttendanceAction
      *
      * @param  array<string, mixed>  $input
      */
-    public function handle(array $input, User $actor): TeacherAttendance
+    public function handle(array $input, User $actor): ?TeacherAttendance
     {
+        $unrecord = filter_var($input['unrecord'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
         $data = Validator::make($input, [
             'teacher_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'pengajar')],
             'kbm_schedule_id' => ['nullable', 'integer', 'exists:kbm_schedules,id'],
             'attendance_date' => ['required', 'date'],
-            'status' => ['required', Rule::in(['hadir', 'alfa', 'izin'])],
+            'status' => [$unrecord ? 'nullable' : 'required', Rule::in(['hadir', 'alfa', 'izin'])],
             'reason' => ['nullable', 'string', 'max:500'],
         ])->validate();
 
         $date = CarbonImmutable::parse($data['attendance_date'])->toDateString();
         $scheduleId = $data['kbm_schedule_id'] ?? null;
+
+        if ($unrecord) {
+            TeacherAttendance::query()
+                ->where('teacher_id', $data['teacher_id'])
+                ->whereDate('attendance_date', $date)
+                ->when(
+                    $scheduleId,
+                    fn ($query) => $query->where('kbm_schedule_id', $scheduleId),
+                    fn ($query) => $query->whereNull('kbm_schedule_id'),
+                )
+                ->delete();
+
+            return null;
+        }
 
         $attendance = TeacherAttendance::query()
             ->where('teacher_id', $data['teacher_id'])

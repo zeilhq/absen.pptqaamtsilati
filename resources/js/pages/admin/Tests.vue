@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
-import { AlertCircle, ClipboardList, Loader2, Plus, Trash2 } from 'lucide-vue-next';
+import { AlertCircle, ChevronRight, ClipboardCheck, Loader2, Plus, Trash2 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import Modal from '@/components/Modal.vue';
 import { formatDate, todayString } from '@/lib/format';
@@ -11,148 +11,164 @@ interface AcademicRow {
     id: number;
     name: string;
     code: string | null;
-    levels: Array<{ id: number; name: string }>;
     stats: { lulus: number; gagal: number; her: number };
 }
-interface GroupRow {
+interface StudentTestItem {
     id: number;
-    name: string;
-    academic_group_id: number | null;
-    academic_group: string | null;
-}
-interface StudentOption {
-    id: number;
-    nis: string;
-    name: string;
-    current_academic_group_id: number | null;
-}
-interface TestRow {
-    id: number;
-    student_id: number;
-    student: { id: number; nis: string; name: string } | null;
-    academic_group_id: number;
-    academic_group: string | null;
-    academic_level_id: number | null;
-    level: string | null;
-    teaching_group_id: number | null;
-    teaching_group: string | null;
     test_name: string;
-    stage: string | null;
-    score: string | null;
-    result: string;
+    result: 'lulus' | 'her' | 'gagal';
     result_label: string;
     attempt_number: number;
     notes: string | null;
     test_date: string | null;
 }
+interface GroupStudent {
+    id: number;
+    nis: string;
+    name: string;
+    latest_test: {
+        id: number;
+        result: 'lulus' | 'her' | 'gagal';
+        result_label: string;
+        test_date: string | null;
+        attempt_number: number;
+    } | null;
+    tests: StudentTestItem[];
+}
+interface GroupRow {
+    id: number;
+    name: string;
+    teacher_name: string;
+    academic_group_id: number | null;
+    academic_group: string | null;
+    students: GroupStudent[];
+}
 
 const props = defineProps<{
     academics: AcademicRow[];
     groups: GroupRow[];
-    students: StudentOption[];
-    tests: TestRow[];
     filters: { academic_group_id: number | null; teaching_group_id: number | null };
 }>();
 
-const academicFilter = ref<string>(
-    props.filters.academic_group_id ? String(props.filters.academic_group_id) : '',
-);
-const groupFilter = ref<string>(
-    props.filters.teaching_group_id ? String(props.filters.teaching_group_id) : '',
-);
-watch(
-    () => props.filters,
-    (next) => {
-        academicFilter.value = next.academic_group_id ? String(next.academic_group_id) : '';
-        groupFilter.value = next.teaching_group_id ? String(next.teaching_group_id) : '';
-    },
-    { deep: true },
-);
+const selectedGroupId = ref<number | null>(props.filters.teaching_group_id ?? null);
+const historyStudentId = ref<number | null>(null);
 const busy = ref(false);
 const error = ref('');
 
-const filterGroups = computed(() =>
-    props.groups.filter(
-        (g) => !academicFilter.value || g.academic_group_id === Number(academicFilter.value),
-    ),
+watch(
+    () => props.filters.academic_group_id,
+    () => {
+        selectedGroupId.value = null;
+        historyStudentId.value = null;
+    },
 );
 
-function reload() {
-    const query: Record<string, string | number> = {};
-    if (academicFilter.value) {
-        query.academic_group_id = academicFilter.value;
+const activeAcademic = computed(
+    () =>
+        props.academics.find((a) => a.id === props.filters.academic_group_id) ??
+        props.academics[0] ??
+        null,
+);
+
+const selectedGroup = computed(
+    () => props.groups.find((g) => g.id === selectedGroupId.value) ?? null,
+);
+
+const historyStudent = computed(
+    () => selectedGroup.value?.students.find((s) => s.id === historyStudentId.value) ?? null,
+);
+
+const backHref = computed(() =>
+    activeAcademic.value
+        ? testRoutes.index.url({ query: { academic_group_id: activeAcademic.value.id } })
+        : testRoutes.index.url(),
+);
+
+const resultOptions: Array<{
+    value: 'lulus' | 'her' | 'gagal';
+    label: string;
+    activeClass: string;
+    idleClass: string;
+}> = [
+    {
+        value: 'lulus',
+        label: 'Lulus',
+        activeClass: 'border-hadir bg-hadir text-white font-bold',
+        idleClass:
+            'border-line bg-[color:var(--surface-2)] text-muted hover:border-hadir/50 hover:text-hadir',
+    },
+    {
+        value: 'her',
+        label: 'Her',
+        activeClass: 'border-izin bg-izin text-white font-bold',
+        idleClass:
+            'border-line bg-[color:var(--surface-2)] text-muted hover:border-izin/50 hover:text-izin',
+    },
+    {
+        value: 'gagal',
+        label: 'Gagal',
+        activeClass: 'border-alfa bg-alfa text-white font-bold',
+        idleClass:
+            'border-line bg-[color:var(--surface-2)] text-muted hover:border-alfa/50 hover:text-alfa',
+    },
+];
+
+function resultChipClass(result: string): string {
+    if (result === 'lulus') {
+        return 'chip-hadir';
     }
-    if (groupFilter.value) {
-        query.teaching_group_id = groupFilter.value;
+    if (result === 'her') {
+        return 'chip-izin';
     }
-    router.get(testRoutes.index.url(), query, { preserveScroll: true, preserveState: true });
+    return 'chip-alfa';
 }
 
-function onAcademicFilterChange() {
-    groupFilter.value = '';
-    reload();
+function initials(name: string): string {
+    return name
+        .split(' ')
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() ?? '')
+        .join('');
 }
 
-const form = reactive<{
+const inputModal = reactive<{
     open: boolean;
-    student_id: string;
-    academic_group_id: string;
-    academic_level_id: string;
-    teaching_group_id: string;
     test_name: string;
-    stage: string;
-    score: string;
-    result: 'lulus' | 'gagal' | 'her';
-    notes: string;
     test_date: string;
+    result: 'lulus' | 'her' | 'gagal';
+    notes: string;
 }>({
     open: false,
-    student_id: '',
-    academic_group_id: '',
-    academic_level_id: '',
-    teaching_group_id: '',
     test_name: '',
-    stage: '',
-    score: '',
+    test_date: todayString(),
     result: 'lulus',
     notes: '',
-    test_date: todayString(),
 });
 
-const formLevels = computed(
-    () => props.academics.find((a) => a.id === Number(form.academic_group_id))?.levels ?? [],
-);
-const formGroups = computed(() =>
-    props.groups.filter(
-        (g) => !form.academic_group_id || g.academic_group_id === Number(form.academic_group_id),
-    ),
-);
-const formStudents = computed(() =>
-    props.students.filter(
-        (s) =>
-            !form.academic_group_id ||
-            !s.current_academic_group_id ||
-            s.current_academic_group_id === Number(form.academic_group_id),
-    ),
-);
-
-function openForm(academicId?: number) {
-    error.value = '';
-    form.student_id = '';
-    form.academic_group_id = academicId ? String(academicId) : academicFilter.value || '';
-    form.academic_level_id = '';
-    form.teaching_group_id = groupFilter.value || '';
-    form.test_name = '';
-    form.stage = '';
-    form.score = '';
-    form.result = 'lulus';
-    form.notes = '';
-    form.test_date = todayString();
-    form.open = true;
+function openHistory(student: GroupStudent) {
+    historyStudentId.value = student.id;
 }
 
-function save() {
-    if (busy.value) {
+function openInputModal() {
+    error.value = '';
+    const group = selectedGroup.value;
+    inputModal.test_name = `Tes ${group?.academic_group ?? activeAcademic.value?.name ?? 'Akademik'}`;
+    inputModal.test_date = todayString();
+    inputModal.result = 'lulus';
+    inputModal.notes = '';
+    inputModal.open = true;
+}
+
+function saveTest() {
+    const group = selectedGroup.value;
+    const student = historyStudent.value;
+    const academicId = group?.academic_group_id ?? activeAcademic.value?.id;
+    if (!group || !student || !academicId || busy.value) {
+        return;
+    }
+    if (!inputModal.test_name.trim()) {
+        error.value = 'Judul tes wajib diisi.';
         return;
     }
     busy.value = true;
@@ -160,21 +176,19 @@ function save() {
     router.post(
         testRoutes.store.url(),
         {
-            student_id: Number(form.student_id),
-            academic_group_id: Number(form.academic_group_id),
-            academic_level_id: form.academic_level_id ? Number(form.academic_level_id) : null,
-            teaching_group_id: form.teaching_group_id ? Number(form.teaching_group_id) : null,
-            test_name: form.test_name,
-            stage: form.stage || null,
-            score: form.score || null,
-            result: form.result,
-            notes: form.notes || null,
-            test_date: form.test_date,
+            student_id: student.id,
+            academic_group_id: academicId,
+            teaching_group_id: group.id,
+            test_name: inputModal.test_name.trim(),
+            result: inputModal.result,
+            notes: inputModal.notes.trim() || null,
+            test_date: inputModal.test_date || todayString(),
         },
         {
             preserveScroll: true,
+            preserveState: true,
             onSuccess: () => {
-                form.open = false;
+                inputModal.open = false;
             },
             onError: (errors: Record<string, string>) => {
                 error.value = Object.values(errors)[0] ?? 'Gagal menyimpan hasil tes.';
@@ -186,307 +200,241 @@ function save() {
     );
 }
 
-function remove(test: TestRow) {
-    if (
-        window.confirm(
-            `Hapus hasil tes ${test.test_name} (Tes ke-${test.attempt_number}) milik ${test.student?.name ?? 'santri'}?`,
-        )
-    ) {
-        router.delete(testRoutes.destroy.url(test.id), { preserveScroll: true });
+function deleteTest(test: StudentTestItem) {
+    if (window.confirm(`Hapus hasil tes "${test.test_name}"?`)) {
+        router.delete(testRoutes.destroy.url(test.id), {
+            preserveScroll: true,
+            preserveState: true,
+        });
     }
-}
-
-function resultChip(result: string): string {
-    return result === 'lulus' ? 'chip-ok' : result === 'gagal' ? 'chip-danger' : 'chip-warn';
 }
 </script>
 
 <template>
     <AppShell
-        title="Input Tes"
-        subtitle="Catat hasil Lulus / Gagal / HER. Nama tes yang sama untuk santri yang sama otomatis bernomor Tes ke-2, ke-3, dst."
+        :title="selectedGroup ? selectedGroup.teacher_name : 'Hasil Tes'"
+        :subtitle="
+            selectedGroup
+                ? `${selectedGroup.name} • ${selectedGroup.students.length} santri`
+                : `Pilih pengajar untuk melihat & input hasil tes • ${activeAcademic?.name ?? ''}`
+        "
+        :hide-sub-tabs="!!selectedGroup"
+        :back-href="selectedGroup ? backHref : undefined"
     >
-        <template #actions>
-            <button type="button" class="btn btn-primary btn-motion" @click="openForm()">
-                <Plus class="h-4 w-4" /> Input Hasil Tes
-            </button>
-        </template>
-
-        <!-- Stats per academic -->
-        <div class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <article v-for="academic in academics" :key="academic.id" class="card card-pad">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <h2 class="text-sm font-bold text-ink">{{ academic.name }}</h2>
-                        <p class="mt-0.5 text-[11px] text-slate-500">
-                            {{ academic.levels.length }} tahap / sub-level
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        class="btn btn-outline btn-sm"
-                        @click="openForm(academic.id)"
+        <!-- Step 1: Daftar nama pengajar -->
+        <div v-if="!selectedGroup">
+            <div v-if="groups.length === 0" class="card card-pad py-12 text-center">
+                <ClipboardCheck class="mx-auto h-10 w-10 text-muted opacity-50" />
+                <p class="mt-2 text-sm font-semibold text-ink">
+                    Belum ada pengajar di akademik ini.
+                </p>
+            </div>
+            <div v-else class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <button
+                    v-for="group in groups"
+                    :key="group.id"
+                    type="button"
+                    class="card card-pad group flex cursor-pointer items-center gap-3.5 text-left transition hover:-translate-y-0.5 hover:border-[color:var(--ink)]/25"
+                    @click="selectedGroupId = group.id"
+                >
+                    <div
+                        class="mono flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[color:var(--surface-2)] text-xs font-bold text-ink"
                     >
-                        <Plus class="h-3 w-3" /> Tes
+                        {{ initials(group.teacher_name) }}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate font-display text-[15px] font-bold text-ink">
+                            {{ group.teacher_name }}
+                        </p>
+                        <p class="truncate text-xs text-muted">{{ group.name }}</p>
+                        <span class="chip chip-neutral mono mt-1.5 !px-2 !py-0.5 !text-[10px]">
+                            {{ group.students.length }} santri
+                        </span>
+                    </div>
+                    <ChevronRight
+                        class="h-4 w-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+                    />
+                </button>
+            </div>
+        </div>
+
+        <!-- Step 2: Daftar nama santri (klik untuk histori + input tes) -->
+        <div v-else>
+            <div v-if="selectedGroup.students.length === 0" class="card card-pad py-10 text-center">
+                <p class="text-sm font-semibold text-ink">Belum ada santri di kelompok ini.</p>
+            </div>
+            <div v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <button
+                    v-for="student in selectedGroup.students"
+                    :key="student.id"
+                    type="button"
+                    class="card card-pad group flex cursor-pointer items-center gap-3 text-left transition hover:-translate-y-0.5 hover:border-[color:var(--ink)]/25"
+                    @click="openHistory(student)"
+                >
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate text-sm font-bold text-ink">{{ student.name }}</p>
+                        <p class="mono text-[11px] text-muted">{{ student.nis }}</p>
+                        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                            <span
+                                v-if="student.latest_test"
+                                class="chip !px-2 !py-0.5 !text-[10px] font-bold uppercase"
+                                :class="resultChipClass(student.latest_test.result)"
+                            >
+                                {{ student.latest_test.result_label }}
+                            </span>
+                            <span class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]">
+                                {{ student.tests.length }} riwayat
+                            </span>
+                        </div>
+                    </div>
+                    <ChevronRight
+                        class="h-4 w-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+                    />
+                </button>
+            </div>
+        </div>
+
+        <!-- Modal Histori Tes Santri -->
+        <Modal
+            :open="!!historyStudent"
+            :title="`Histori Tes — ${historyStudent?.name ?? ''}`"
+            max-width="max-w-lg"
+            @close="historyStudentId = null"
+        >
+            <div v-if="historyStudent" class="space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-xs text-muted">
+                        Total
+                        <strong class="mono text-ink">{{ historyStudent.tests.length }}</strong>
+                        catatan tes
+                    </p>
+                    <button type="button" class="btn btn-primary btn-sm" @click="openInputModal">
+                        <Plus class="h-3.5 w-3.5" /> Input Tes
                     </button>
                 </div>
-                <div class="mt-3 flex flex-wrap gap-1.5">
-                    <span class="chip chip-ok">Lulus {{ academic.stats.lulus }}</span>
-                    <span class="chip chip-danger">Gagal {{ academic.stats.gagal }}</span>
-                    <span class="chip chip-warn">HER {{ academic.stats.her }}</span>
+
+                <div
+                    v-if="historyStudent.tests.length === 0"
+                    class="rounded-xl border border-dashed border-line px-4 py-8 text-center text-xs text-muted"
+                >
+                    Belum ada riwayat tes untuk santri ini.
                 </div>
-                <p class="mt-2 text-[11px] leading-relaxed text-slate-500">
-                    {{ academic.levels.map((l) => l.name).join(' • ') || 'Belum ada tahap.' }}
-                </p>
-            </article>
-        </div>
 
-        <!-- Filters -->
-        <div class="mb-3 flex flex-wrap items-center gap-2">
-            <select
-                v-model="academicFilter"
-                class="select !w-auto"
-                aria-label="Filter akademik"
-                @change="onAcademicFilterChange"
-            >
-                <option value="">Semua akademik</option>
-                <option v-for="academic in academics" :key="academic.id" :value="academic.id">
-                    {{ academic.name }}
-                </option>
-            </select>
-            <select
-                v-model="groupFilter"
-                class="select !w-auto"
-                aria-label="Filter kelompok"
-                @change="reload"
-            >
-                <option value="">Semua kelompok</option>
-                <option v-for="group in filterGroups" :key="group.id" :value="group.id">
-                    {{ group.name }}
-                </option>
-            </select>
-            <span class="ml-auto text-xs text-slate-500">{{ tests.length }} hasil tes terbaru</span>
-        </div>
-
-        <div class="card overflow-hidden">
-            <div
-                v-if="tests.length === 0"
-                class="flex flex-col items-center px-4 py-14 text-center"
-            >
-                <ClipboardList class="h-10 w-10 text-slate-300" />
-                <p class="mt-2 text-sm font-semibold text-slate-600">Belum ada hasil tes.</p>
-            </div>
-            <div v-else class="table-wrap">
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>Tanggal</th>
-                            <th>Santri</th>
-                            <th>Akademik / Tahap</th>
-                            <th>Nama Tes</th>
-                            <th class="text-center">Nilai</th>
-                            <th>Hasil</th>
-                            <th class="text-right">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody v-stagger>
-                        <tr v-for="test in tests" :key="test.id">
-                            <td class="whitespace-nowrap text-xs text-slate-600">
-                                {{ formatDate(test.test_date) }}
-                            </td>
-                            <td>
-                                <p class="text-sm font-semibold text-ink">
-                                    {{ test.student?.name ?? '—' }}
-                                </p>
-                                <p class="mono text-[11px] text-slate-500">
-                                    {{ test.student?.nis }}
-                                </p>
-                            </td>
-                            <td class="text-xs text-slate-600">
-                                <p class="font-semibold">{{ test.academic_group }}</p>
-                                <p class="text-[11px] text-slate-500">
-                                    {{ test.level || test.stage || '—'
-                                    }}<span v-if="test.teaching_group">
-                                        • {{ test.teaching_group }}</span
+                <ul v-else class="max-h-72 space-y-2 overflow-y-auto pr-0.5">
+                    <li
+                        v-for="test in historyStudent.tests"
+                        :key="test.id"
+                        class="rounded-xl border border-line bg-[color:var(--surface-2)]/40 px-3.5 py-2.5 text-xs"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="font-bold text-ink">{{ test.test_name }}</span>
+                                    <span
+                                        class="chip !px-2 !py-0.5 !text-[10px] font-bold uppercase"
+                                        :class="resultChipClass(test.result)"
                                     >
-                                </p>
-                            </td>
-                            <td class="text-xs text-slate-600">
-                                <p class="font-semibold text-ink">
-                                    {{ test.test_name }}
-                                    <span class="chip chip-neutral !py-0 !text-[10px]"
-                                        >Tes ke-{{ test.attempt_number }}</span
+                                        {{ test.result_label }}
+                                    </span>
+                                    <span
+                                        v-if="test.attempt_number > 1"
+                                        class="chip chip-neutral mono !px-1.5 !py-0.5 !text-[10px]"
                                     >
+                                        ke-{{ test.attempt_number }}
+                                    </span>
+                                </div>
+                                <p v-if="test.test_date" class="mono mt-0.5 text-[10px] text-muted">
+                                    {{ formatDate(test.test_date) }}
                                 </p>
-                                <p v-if="test.notes" class="mt-0.5 text-[11px] text-slate-500">
+                                <p v-if="test.notes" class="mt-1 leading-snug text-ink">
                                     {{ test.notes }}
                                 </p>
-                            </td>
-                            <td class="mono text-center text-xs">{{ test.score || '—' }}</td>
-                            <td>
-                                <span
-                                    class="chip !py-0.5 !text-[10px]"
-                                    :class="resultChip(test.result)"
-                                    >{{ test.result_label }}</span
-                                >
-                            </td>
-                            <td class="text-right">
-                                <button
-                                    type="button"
-                                    class="btn btn-danger-soft btn-sm"
-                                    @click="remove(test)"
-                                >
-                                    <Trash2 class="h-3.5 w-3.5" />
-                                </button>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                            </div>
+                            <button
+                                type="button"
+                                class="btn btn-ghost btn-icon !h-7 !w-7 shrink-0 text-alfa"
+                                aria-label="Hapus riwayat tes"
+                                @click="deleteTest(test)"
+                            >
+                                <Trash2 class="h-3.5 w-3.5" />
+                            </button>
+                        </div>
+                    </li>
+                </ul>
             </div>
-        </div>
+            <template #footer>
+                <button type="button" class="btn btn-outline" @click="historyStudentId = null">
+                    Tutup
+                </button>
+            </template>
+        </Modal>
 
+        <!-- Modal Input Tes -->
         <Modal
-            :open="form.open"
-            title="Input Hasil Tes"
-            max-width="max-w-2xl"
-            @close="form.open = false"
+            :open="inputModal.open"
+            :title="`Input Tes — ${historyStudent?.name ?? ''}`"
+            max-width="max-w-md"
+            @close="inputModal.open = false"
         >
-            <form class="space-y-3" @submit.prevent="save">
+            <form class="space-y-3.5" @submit.prevent="saveTest">
                 <div
                     v-if="error"
-                    class="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+                    class="rounded-xl bg-alfa-soft px-3 py-2 text-xs font-medium text-alfa-ink"
                 >
                     <AlertCircle class="mr-1 inline h-3.5 w-3.5" />{{ error }}
                 </div>
-                <div class="grid gap-3 sm:grid-cols-2">
-                    <div>
-                        <label class="label" for="ts-student">Santri</label>
-                        <select id="ts-student" v-model="form.student_id" class="select" required>
-                            <option value="" disabled>Pilih santri…</option>
-                            <option
-                                v-for="student in formStudents"
-                                :key="student.id"
-                                :value="student.id"
-                            >
-                                {{ student.name }} ({{ student.nis }})
-                            </option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="label" for="ts-date">Tanggal Tes</label>
-                        <input
-                            id="ts-date"
-                            v-model="form.test_date"
-                            type="date"
-                            class="input"
-                            required
-                        />
-                    </div>
-                </div>
-                <div class="grid gap-3 sm:grid-cols-2">
-                    <div>
-                        <label class="label" for="ts-academic">Blok Akademik</label>
-                        <select
-                            id="ts-academic"
-                            v-model="form.academic_group_id"
-                            class="select"
-                            required
-                            @change="
-                                form.academic_level_id = '';
-                                form.teaching_group_id = '';
-                                form.stage = '';
-                            "
-                        >
-                            <option value="" disabled>Pilih akademik…</option>
-                            <option
-                                v-for="academic in academics"
-                                :key="academic.id"
-                                :value="academic.id"
-                            >
-                                {{ academic.name }}
-                            </option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="label" for="ts-level">Tahap / Level</label>
-                        <select
-                            id="ts-level"
-                            v-model="form.academic_level_id"
-                            class="select"
-                            :disabled="formLevels.length === 0"
-                            @change="
-                                form.stage =
-                                    formLevels.find((l) => l.id === Number(form.academic_level_id))
-                                        ?.name ?? ''
-                            "
-                        >
-                            <option value="">—</option>
-                            <option v-for="level in formLevels" :key="level.id" :value="level.id">
-                                {{ level.name }}
-                            </option>
-                        </select>
-                    </div>
-                </div>
-                <div class="grid gap-3 sm:grid-cols-2">
-                    <div>
-                        <label class="label" for="ts-group">Nama Kelompok</label>
-                        <select id="ts-group" v-model="form.teaching_group_id" class="select">
-                            <option value="">—</option>
-                            <option v-for="group in formGroups" :key="group.id" :value="group.id">
-                                {{ group.name }}
-                            </option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="label" for="ts-stage">Keterangan Tahap</label>
-                        <input
-                            id="ts-stage"
-                            v-model="form.stage"
-                            class="input"
-                            maxlength="100"
-                            placeholder="mis. Jilid 3 / Tes Akhir"
-                        />
-                    </div>
-                </div>
-                <div class="grid gap-3 sm:grid-cols-3">
-                    <div class="sm:col-span-2">
-                        <label class="label" for="ts-name">Nama Tes</label>
-                        <input
-                            id="ts-name"
-                            v-model="form.test_name"
-                            class="input"
-                            required
-                            maxlength="120"
-                            placeholder="mis. Tes Jilid 3"
-                        />
-                    </div>
-                    <div>
-                        <label class="label" for="ts-score">Nilai</label>
-                        <input
-                            id="ts-score"
-                            v-model="form.score"
-                            class="input"
-                            maxlength="30"
-                            placeholder="85 / A"
-                        />
-                    </div>
-                </div>
+
                 <div>
-                    <label class="label" for="ts-result">Keterangan Hasil</label>
-                    <select id="ts-result" v-model="form.result" class="select">
-                        <option value="lulus">Lulus</option>
-                        <option value="gagal">Gagal</option>
-                        <option value="her">HER (Ulang / Her)</option>
-                    </select>
+                    <label class="label" for="input-test-name">Judul Tes</label>
+                    <input
+                        id="input-test-name"
+                        v-model="inputModal.test_name"
+                        type="text"
+                        class="input"
+                        maxlength="120"
+                        placeholder="Contoh: Tasmi' Juz 30 / Tes Jilid 2"
+                        required
+                    />
                 </div>
+
                 <div>
-                    <label class="label" for="ts-notes">Catatan Petugas</label>
+                    <label class="label" for="input-test-date">Tanggal Tes</label>
+                    <input
+                        id="input-test-date"
+                        v-model="inputModal.test_date"
+                        type="date"
+                        class="input"
+                        required
+                    />
+                </div>
+
+                <div>
+                    <label class="label">Hasil Tes</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button
+                            v-for="opt in resultOptions"
+                            :key="opt.value"
+                            type="button"
+                            class="inline-flex h-9 cursor-pointer items-center justify-center rounded-[9px] border px-2 text-xs transition-all active:scale-95"
+                            :class="
+                                inputModal.result === opt.value ? opt.activeClass : opt.idleClass
+                            "
+                            @click="inputModal.result = opt.value"
+                        >
+                            {{ opt.label }}
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="label" for="input-test-notes">Keterangan (opsional)</label>
                     <textarea
-                        id="ts-notes"
-                        v-model="form.notes"
-                        rows="2"
-                        class="textarea"
+                        id="input-test-notes"
+                        v-model="inputModal.notes"
+                        rows="3"
                         maxlength="1000"
+                        class="textarea"
+                        placeholder="Catatan penguji, halaman, atau evaluasi…"
                     />
                 </div>
             </form>
@@ -496,7 +444,7 @@ function resultChip(result: string): string {
                         type="button"
                         class="btn btn-outline pair-item"
                         style="--pair-index: 0"
-                        @click="form.open = false"
+                        @click="inputModal.open = false"
                     >
                         Batal
                     </button>
@@ -505,9 +453,9 @@ function resultChip(result: string): string {
                         class="btn btn-primary pair-item"
                         style="--pair-index: 1"
                         :disabled="busy"
-                        @click="save"
+                        @click="saveTest"
                     >
-                        <Loader2 v-if="busy" class="h-4 w-4 anim-spin" /> Simpan Hasil
+                        <Loader2 v-if="busy" class="h-4 w-4 anim-spin" /> Simpan
                     </button>
                 </div>
             </template>

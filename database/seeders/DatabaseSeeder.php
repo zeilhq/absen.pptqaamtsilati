@@ -345,39 +345,26 @@ class DatabaseSeeder extends Seeder
             'admin_checked_at' => now()->subDay(),
         ]);
 
-        // Jadwal KBM per akademik: Senin–Kamis dua sesi, Jumat & Sabtu satu sesi.
+        // Jadwal KBM per akademik: 3 sesi per hari (Senin–Ahad).
         foreach ($academicList as $index => $academic) {
             $baseStart = 7 + $index;
-            foreach ([1, 2, 3, 4] as $day) {
-                KbmSchedule::query()->create([
-                    'academic_group_id' => $academic->id,
-                    'day_of_week' => $day,
-                    'start_time' => sprintf('%02d:00:00', $baseStart),
-                    'end_time' => sprintf('%02d:30:00', $baseStart + 1),
-                    'is_custom' => false,
-                ]);
-                KbmSchedule::query()->create([
-                    'academic_group_id' => $academic->id,
-                    'day_of_week' => $day,
-                    'start_time' => sprintf('%02d:00:00', $baseStart + 2),
-                    'end_time' => sprintf('%02d:30:00', $baseStart + 3),
-                    'is_custom' => false,
-                ]);
+            foreach ([1, 2, 3, 4, 5, 6, 7] as $day) {
+                $slots = [
+                    [sprintf('%02d:00:00', $baseStart), sprintf('%02d:30:00', $baseStart + 1)],
+                    [sprintf('%02d:00:00', $baseStart + 2), sprintf('%02d:30:00', $baseStart + 3)],
+                    [sprintf('%02d:00:00', $baseStart + 6), sprintf('%02d:30:00', $baseStart + 7)],
+                ];
+
+                foreach ($slots as [$startTime, $endTime]) {
+                    KbmSchedule::query()->create([
+                        'academic_group_id' => $academic->id,
+                        'day_of_week' => $day,
+                        'start_time' => $startTime,
+                        'end_time' => $endTime,
+                        'is_custom' => false,
+                    ]);
+                }
             }
-            KbmSchedule::query()->create([
-                'academic_group_id' => $academic->id,
-                'day_of_week' => 5,
-                'start_time' => sprintf('%02d:00:00', $baseStart),
-                'end_time' => sprintf('%02d:00:00', $baseStart + 1),
-                'is_custom' => false,
-            ]);
-            KbmSchedule::query()->create([
-                'academic_group_id' => $academic->id,
-                'day_of_week' => 6,
-                'start_time' => sprintf('%02d:00:00', $baseStart),
-                'end_time' => sprintf('%02d:30:00', $baseStart + 1),
-                'is_custom' => false,
-            ]);
         }
 
         // Jadwal khusus Ustadzah Siti Aisyah pada Senin (Amtsilati).

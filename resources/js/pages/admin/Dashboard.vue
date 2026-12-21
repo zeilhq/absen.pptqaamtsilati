@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, type Component } from 'vue';
-import { Link } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
 import {
     AlertTriangle,
     CalendarClock,
+    CalendarOff,
     ChevronRight,
     ClipboardCheck,
     ClipboardList,
@@ -32,8 +33,11 @@ interface TeacherAlfaRow {
 
 const props = defineProps<{
     period: { mode: string; month: number; year: number; label: string };
+    trendFilter?: { mode: 'yearly' | 'monthly'; year: number; month: number };
     studentStats: Stats;
     teacherStats: Stats;
+    todayStudentStats?: { hadir: number; total: number; hadir_percentage: number };
+    todayTeacherStats?: { hadir: number; total: number; hadir_percentage: number };
     yearlyStudentTrend: TrendBucket[];
     yearlyTeacherTrend: TrendBucket[];
     counts: {
@@ -43,6 +47,7 @@ const props = defineProps<{
         teaching_groups: number;
         pending_leaves: number;
         schedules: number;
+        holidays?: number;
     };
     topAlfa: AlfaRow[];
     teacherAlfa: TeacherAlfaRow[];
@@ -61,6 +66,58 @@ const props = defineProps<{
 
 const chartMode = ref<'all' | 'student' | 'teacher'>('all');
 
+const MONTH_OPTIONS = [
+    { value: 1, label: 'Januari' },
+    { value: 2, label: 'Februari' },
+    { value: 3, label: 'Maret' },
+    { value: 4, label: 'April' },
+    { value: 5, label: 'Mei' },
+    { value: 6, label: 'Juni' },
+    { value: 7, label: 'Juli' },
+    { value: 8, label: 'Agustus' },
+    { value: 9, label: 'September' },
+    { value: 10, label: 'Oktober' },
+    { value: 11, label: 'November' },
+    { value: 12, label: 'Desember' },
+];
+
+const trendMode = computed(() => props.trendFilter?.mode ?? 'yearly');
+const trendYear = computed(() => props.trendFilter?.year ?? props.period.year);
+const trendMonth = computed(() => props.trendFilter?.month ?? props.period.month);
+const trendYears = computed(() => {
+    const base = new Date().getFullYear();
+    return [base - 2, base - 1, base, base + 1];
+});
+
+function updateTrendFilter(nextMode: 'yearly' | 'monthly', nextYear: number, nextMonth: number) {
+    const params = new URLSearchParams(window.location.search);
+    params.set('trend_mode', nextMode);
+    params.set('trend_year', String(nextYear));
+    params.set('trend_month', String(nextMonth));
+    router.get(
+        `${window.location.pathname}?${params.toString()}`,
+        {},
+        {
+            preserveState: true,
+            preserveScroll: true,
+        },
+    );
+}
+
+function onTrendYearChange(event: Event) {
+    const y = Number((event.target as HTMLSelectElement).value);
+    updateTrendFilter(trendMode.value, y, trendMonth.value);
+}
+
+function onTrendMonthChange(event: Event) {
+    const raw = (event.target as HTMLSelectElement).value;
+    if (raw === 'yearly') {
+        updateTrendFilter('yearly', trendYear.value, trendMonth.value);
+    } else {
+        updateTrendFilter('monthly', trendYear.value, Number(raw));
+    }
+}
+
 const shortcuts = computed<
     Array<{
         label: string;
@@ -75,31 +132,31 @@ const shortcuts = computed<
 >(() => [
     {
         label: 'Kehadiran Santri',
-        value: formatPercent(props.studentStats.summary.hadir_percentage),
-        hint: `${formatNumber(props.studentStats.summary.hadir)} hadir`,
-        pill: `${formatNumber(props.studentStats.summary.total)} cat`,
+        value: formatPercent(props.todayStudentStats?.hadir_percentage ?? 0),
+        hint: `${formatNumber(props.todayStudentStats?.hadir ?? 0)} hadir hari ini`,
+        pill: `${formatNumber(props.todayStudentStats?.total ?? 0)} cat`,
         pillTone: 'ok',
         icon: GraduationCap,
         href: adminRoutes.attendance.index.url(),
     },
     {
         label: 'Kehadiran Pengajar',
-        value: formatPercent(props.teacherStats.summary.hadir_percentage),
-        hint: `${formatNumber(props.teacherStats.summary.hadir)} disetujui`,
-        pill: `${formatNumber(props.teacherStats.summary.total)} cat`,
+        value: formatPercent(props.todayTeacherStats?.hadir_percentage ?? 0),
+        hint: `${formatNumber(props.todayTeacherStats?.hadir ?? 0)} hadir hari ini`,
+        pill: `${formatNumber(props.todayTeacherStats?.total ?? 0)} cat`,
         pillTone: 'ok',
         icon: UserCheck,
         href: adminRoutes.teachers.index.url(),
     },
     {
-        label: 'Akun Pengurus',
-        value: formatNumber(props.counts.teachers),
-        suffix: 'akun',
-        hint: `${props.counts.academic_groups} akademik • ${props.counts.teaching_groups} kelompok`,
-        pill: `${props.counts.teaching_groups} klp`,
-        pillTone: 'info',
-        icon: Users,
-        href: adminRoutes.teachers.index.url(),
+        label: 'Hari Libur',
+        value: formatNumber(props.counts.holidays ?? 0),
+        suffix: 'hari',
+        hint: 'Dihitung per hari libur',
+        pill: 'periode ini',
+        pillTone: 'neutral',
+        icon: CalendarOff,
+        href: adminRoutes.attendance.index.url(),
     },
     {
         label: 'Santri Aktif',
@@ -191,6 +248,17 @@ const maxGroupStudents = computed(() =>
     Math.max(1, ...props.groupsSummary.map((g) => g.students_count)),
 );
 
+const compactSchedules = computed(() =>
+    props.scheduleSummary.map((academic) => {
+        const times = Array.from(new Set(academic.slots.map((s) => s.time))).sort();
+        return {
+            id: academic.id,
+            name: academic.name,
+            times,
+        };
+    }),
+);
+
 function initials(name: string) {
     return name
         .split(' ')
@@ -258,19 +326,6 @@ function initials(name: string) {
                 </Link>
             </div>
 
-            <div
-                v-if="counts.pending_leaves > 0"
-                id="izin-pending"
-                class="flex items-start gap-2.5 rounded-[14px] border border-[#f0a35e]/30 bg-[#f0a35e]/10 px-4 py-3 text-xs leading-relaxed text-[#f0a35e]"
-            >
-                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
-                <p>
-                    Ada <strong>{{ counts.pending_leaves }} izin pengajar</strong> yang menunggu
-                    ACC. Keputusan diselesaikan Supervisor melalui menu
-                    <strong>ACC Izin Pengajar</strong>.
-                </p>
-            </div>
-
             <!-- Row 2: Horalo asymmetric split (1.7fr chart + 1fr stacked invert card & donut) -->
             <div class="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
                 <!-- Left wide chart card -->
@@ -281,76 +336,137 @@ function initials(name: string) {
                     <header class="mb-4 flex flex-wrap items-start justify-between gap-3">
                         <div>
                             <h2 class="font-display text-base font-bold tracking-tight text-ink">
-                                Tren Kehadiran {{ period.year }}
+                                Tren Kehadiran
+                                {{
+                                    trendMode === 'monthly'
+                                        ? `${MONTH_OPTIONS.find((m) => m.value === trendMonth)?.label ?? ''} ${trendYear}`
+                                        : trendYear
+                                }}
                             </h2>
                             <p class="mt-0.5 text-xs text-muted">
-                                Catatan kehadiran santri & pengajar per bulan
+                                {{
+                                    trendMode === 'monthly'
+                                        ? 'Catatan kehadiran santri & pengajar per hari'
+                                        : 'Catatan kehadiran santri & pengajar per bulan'
+                                }}
                             </p>
                         </div>
-                        <div class="seg" role="group" aria-label="Dimensi grafik">
-                            <button
-                                type="button"
-                                class="seg-btn"
-                                :class="{ 'seg-btn-active': chartMode === 'all' }"
-                                @click="chartMode = 'all'"
-                            >
-                                Semua
-                            </button>
-                            <button
-                                type="button"
-                                class="seg-btn"
-                                :class="{ 'seg-btn-active': chartMode === 'student' }"
-                                @click="chartMode = 'student'"
-                            >
-                                Santri
-                            </button>
-                            <button
-                                type="button"
-                                class="seg-btn"
-                                :class="{ 'seg-btn-active': chartMode === 'teacher' }"
-                                @click="chartMode = 'teacher'"
-                            >
-                                Pengajar
-                            </button>
+                        <div class="flex flex-col items-end gap-2">
+                            <div class="seg" role="group" aria-label="Dimensi grafik">
+                                <button
+                                    type="button"
+                                    class="seg-btn"
+                                    :class="{ 'seg-btn-active': chartMode === 'all' }"
+                                    @click="chartMode = 'all'"
+                                >
+                                    Semua
+                                </button>
+                                <button
+                                    type="button"
+                                    class="seg-btn"
+                                    :class="{ 'seg-btn-active': chartMode === 'student' }"
+                                    @click="chartMode = 'student'"
+                                >
+                                    Santri
+                                </button>
+                                <button
+                                    type="button"
+                                    class="seg-btn"
+                                    :class="{ 'seg-btn-active': chartMode === 'teacher' }"
+                                    @click="chartMode = 'teacher'"
+                                >
+                                    Pengajar
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-end gap-2">
+                                <select
+                                    :value="trendYear"
+                                    class="select !h-8 !w-[104px] !py-0 !pl-2.5 text-xs"
+                                    aria-label="Pilih tahun tren"
+                                    @change="onTrendYearChange"
+                                >
+                                    <option v-for="y in trendYears" :key="y" :value="y">
+                                        {{ y }}
+                                    </option>
+                                </select>
+                                <select
+                                    v-if="trendMode === 'monthly'"
+                                    :value="String(trendMonth)"
+                                    class="select !h-8 !w-[120px] !py-0 text-xs"
+                                    aria-label="Pilih bulan tren"
+                                    @change="onTrendMonthChange"
+                                >
+                                    <option
+                                        v-for="m in MONTH_OPTIONS"
+                                        :key="m.value"
+                                        :value="String(m.value)"
+                                    >
+                                        {{ m.label }}
+                                    </option>
+                                </select>
+                                <div class="seg" role="tablist" aria-label="Periode tren">
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        class="seg-btn"
+                                        :class="{ 'seg-btn-active': trendMode === 'yearly' }"
+                                        @click="updateTrendFilter('yearly', trendYear, trendMonth)"
+                                    >
+                                        Tahunan
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        class="seg-btn"
+                                        :class="{ 'seg-btn-active': trendMode === 'monthly' }"
+                                        @click="updateTrendFilter('monthly', trendYear, trendMonth)"
+                                    >
+                                        Bulanan
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </header>
 
                     <div
-                        class="relative flex h-60 items-end gap-2 border-b border-line pt-4 pb-2"
+                        class="relative flex h-60 items-end gap-1 border-b border-line pt-4 pb-2"
                         role="img"
-                        aria-label="Grafik tren kehadiran bulanan"
+                        aria-label="Grafik tren kehadiran"
                     >
                         <div
                             v-for="bucket in activeTrend"
                             :key="bucket.key"
-                            class="group flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                            class="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5"
                             :title="`${bucket.label}: Hadir ${bucket.hadir} • Alfa ${bucket.alfa} • Izin ${bucket.izin}`"
                         >
                             <div
-                                class="flex w-full max-w-[26px] flex-col-reverse overflow-hidden rounded-t-[4px] transition-opacity group-hover:opacity-85"
+                                class="flex w-full max-w-[26px] flex-col-reverse overflow-hidden rounded-t-[4px] transition-[height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:opacity-85"
                                 :style="{ height: `${Math.max(barHeight(bucket), 3)}%` }"
                             >
                                 <div
+                                    class="transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                                     :style="{
                                         height: `${(bucket.hadir / Math.max(1, bucket.hadir + bucket.alfa + bucket.izin)) * 100}%`,
                                         background: 'var(--ink)',
                                     }"
                                 />
                                 <div
+                                    class="transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                                     :style="{
                                         height: `${(bucket.alfa / Math.max(1, bucket.hadir + bucket.alfa + bucket.izin)) * 100}%`,
                                         background: 'var(--alfa)',
                                     }"
                                 />
                                 <div
+                                    class="transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                                     :style="{
                                         height: `${(bucket.izin / Math.max(1, bucket.hadir + bucket.alfa + bucket.izin)) * 100}%`,
                                         background: 'var(--muted)',
                                     }"
                                 />
                             </div>
-                            <span class="mono text-[10px] font-medium text-muted">{{
-                                bucket.label.slice(0, 3)
+                            <span class="mono truncate text-[9.5px] font-medium text-muted">{{
+                                trendMode === 'monthly' ? bucket.label : bucket.label.slice(0, 3)
                             }}</span>
                         </div>
                     </div>
@@ -675,45 +791,51 @@ function initials(name: string) {
                 </section>
             </div>
 
-            <!-- Row 4: Full-width Schedule summary -->
+            <!-- Row 4: Compact Schedule reminder -->
             <section class="card card-pad card-enter" style="--delay: 290ms">
                 <header class="mb-3 flex items-start justify-between gap-3">
                     <div>
                         <h2
                             class="font-display flex items-center gap-2 text-base font-bold tracking-tight text-ink"
                         >
-                            <CalendarClock class="h-4 w-4 text-izin" /> Jam KBM per Akademik
+                            <CalendarClock class="h-4 w-4 text-izin" /> Pengingat Jam KBM
                         </h2>
                         <p class="mt-0.5 text-xs text-muted">
-                            Ringkasan jadwal KBM masing-masing akademik
+                            Ringkasan sesi waktu KBM • detail diatur di menu Jam KBM
                         </p>
                     </div>
-                    <Link :href="adminRoutes.academics.index.url()" class="btn btn-ghost btn-sm">
-                        Kelola KBM <ChevronRight class="h-3.5 w-3.5" />
+                    <Link :href="adminRoutes.schedules.index.url()" class="btn btn-ghost btn-sm">
+                        Atur KBM <ChevronRight class="h-3.5 w-3.5" />
                     </Link>
                 </header>
                 <div
-                    v-if="scheduleSummary.length === 0"
+                    v-if="compactSchedules.length === 0"
                     class="py-6 text-center text-xs text-muted"
                 >
                     Belum ada akademik.
                 </div>
                 <div v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <div
-                        v-for="academic in scheduleSummary"
+                        v-for="academic in compactSchedules"
                         :key="academic.id"
-                        class="border-t border-line pt-2.5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3"
+                        class="flex items-center justify-between gap-3 rounded-xl border border-line bg-[color:var(--surface-2)]/40 px-3.5 py-2.5"
                     >
-                        <p class="text-xs font-bold text-ink">{{ academic.name }}</p>
-                        <div v-if="academic.slots.length" class="mt-1.5 flex flex-wrap gap-1.5">
-                            <span
-                                v-for="slot in academic.slots"
-                                :key="slot.id"
-                                class="chip chip-info mono !px-2 !py-0.5 !text-[10px]"
-                                >{{ slot.day }} {{ slot.time }}</span
+                        <div class="min-w-0">
+                            <p class="truncate text-xs font-bold text-ink">{{ academic.name }}</p>
+                            <p
+                                v-if="academic.times.length"
+                                class="mono mt-0.5 truncate text-[11px] text-muted"
                             >
+                                {{ academic.times.join(' • ') }}
+                            </p>
+                            <p v-else class="mt-0.5 text-[11px] text-muted">Belum ada jam KBM.</p>
                         </div>
-                        <p v-else class="mt-1 text-[11px] text-muted">Belum ada jam KBM.</p>
+                        <span
+                            class="chip mono shrink-0 !px-2 !py-0.5 !text-[10px]"
+                            :class="academic.times.length ? 'chip-neutral' : 'chip-warn'"
+                        >
+                            {{ academic.times.length }} sesi
+                        </span>
                     </div>
                 </div>
             </section>

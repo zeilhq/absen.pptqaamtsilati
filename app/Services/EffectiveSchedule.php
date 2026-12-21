@@ -26,6 +26,7 @@ final class EffectiveSchedule
             : $teacher->teachingGroups()
                 ->whereNotNull('academic_group_id')
                 ->pluck('academic_group_id')
+                ->merge($teacher->academicGroups()->pluck('academic_groups.id'))
                 ->unique()
                 ->values()
                 ->all();
@@ -44,12 +45,20 @@ final class EffectiveSchedule
 
             foreach ($academicIds as $academicId) {
                 $rows = $byAcademic->get($academicId, collect());
+                $academicRows = $rows->whereNull('teacher_id');
                 $override = $rows->where('teacher_id', $teacher->id);
-                $resolved = $resolved->merge($override->isNotEmpty() ? $override : $rows->whereNull('teacher_id'));
+                $resolved = $resolved->merge($academicRows->isNotEmpty() ? $academicRows : $override);
             }
 
             if ($resolved->isNotEmpty()) {
-                return $resolved->unique('id')->sortBy('start_time')->values();
+                return $resolved
+                    ->unique(fn (KbmSchedule $s): string => $s->academic_group_id.'|'.substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5))
+                    ->sortBy('start_time')
+                    ->values();
+            }
+
+            if ($academicGroupId !== null) {
+                return collect();
             }
         }
 
@@ -79,7 +88,7 @@ final class EffectiveSchedule
      *
      * @return array<int, array{teacher: User, schedules: Collection<int, KbmSchedule>}>
      */
-    public function forDate(CarbonInterface $date): array
+    public function forDate(CarbonInterface $date, ?int $academicGroupId = null): array
     {
         return User::query()
             ->active()
@@ -88,7 +97,7 @@ final class EffectiveSchedule
             ->get()
             ->map(fn (User $teacher): array => [
                 'teacher' => $teacher,
-                'schedules' => $this->forTeacherOnDate($teacher, $date)->values(),
+                'schedules' => $this->forTeacherOnDate($teacher, $date, $academicGroupId)->values(),
             ])
             ->values()
             ->all();

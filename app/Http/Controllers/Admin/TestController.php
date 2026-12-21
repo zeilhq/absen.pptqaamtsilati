@@ -17,7 +17,13 @@ class TestController extends Controller
 {
     public function index(Request $request): Response
     {
-        $academicFilter = $request->integer('academic_group_id') ?: null;
+        $academics = AcademicGroup::query()
+            ->with('levels')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        $academicFilter = $request->integer('academic_group_id') ?: ($academics->first()?->id);
         $groupFilter = $request->integer('teaching_group_id') ?: null;
 
         $stats = StudentTest::query()
@@ -27,9 +33,21 @@ class TestController extends Controller
             ->get()
             ->groupBy('academic_group_id');
 
-        $academics = AcademicGroup::query()
-            ->with('levels')
-            ->orderBy('sort_order')
+        $testsByStudent = StudentTest::query()
+            ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
+            ->orderByDesc('test_date')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('student_id');
+
+        $groups = TeachingGroup::query()
+            ->with([
+                'academicGroup:id,name',
+                'teacher:id,name',
+                'teachers:id,name',
+                'students' => fn ($q) => $q->orderBy('name'),
+            ])
+            ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
             ->orderBy('name')
             ->get();
 
@@ -48,16 +66,46 @@ class TestController extends Controller
                     'her' => (int) ($stats->get($group->id)?->firstWhere('result', 'her')?->total ?? 0),
                 ],
             ])->all(),
-            'groups' => TeachingGroup::query()
-                ->with('academicGroup:id,name')
-                ->orderBy('name')
-                ->get()
-                ->map(fn (TeachingGroup $group): array => [
+            'groups' => $groups->map(function (TeachingGroup $group) use ($testsByStudent): array {
+                $teacherNames = $group->teachers->pluck('name')->filter()->values()->all();
+                if ($teacherNames === [] && $group->teacher?->name) {
+                    $teacherNames = [$group->teacher->name];
+                }
+
+                return [
                     'id' => $group->id,
                     'name' => $group->name,
+                    'teacher_name' => $teacherNames !== [] ? implode(', ', $teacherNames) : $group->name,
                     'academic_group_id' => $group->academic_group_id,
                     'academic_group' => $group->academicGroup?->name,
-                ])->all(),
+                    'students' => $group->students->map(function (Student $student) use ($testsByStudent): array {
+                        $studentTests = $testsByStudent->get($student->id, collect());
+                        $latest = $studentTests->first();
+
+                        return [
+                            'id' => $student->id,
+                            'nis' => $student->nis,
+                            'name' => $student->name,
+                            'latest_test' => $latest ? [
+                                'id' => $latest->id,
+                                'result' => $latest->result,
+                                'result_label' => $latest->resultLabel(),
+                                'test_date' => $latest->test_date?->toDateString(),
+                                'attempt_number' => $latest->attempt_number,
+                            ] : null,
+                            'tests' => $studentTests->map(fn (StudentTest $test): array => [
+                                'id' => $test->id,
+                                'test_name' => $test->test_name,
+                                'result' => $test->result,
+                                'result_label' => $test->resultLabel(),
+                                'attempt_number' => $test->attempt_number,
+                                'notes' => $test->notes,
+                                'test_date' => $test->test_date?->toDateString(),
+                            ])->values()->all(),
+                        ];
+                    })->values()->all(),
+                ];
+            })->all(),
             'students' => Student::query()
                 ->orderBy('name')
                 ->get(['id', 'nis', 'name', 'current_academic_group_id'])

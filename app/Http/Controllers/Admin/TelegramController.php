@@ -10,8 +10,10 @@ use App\Jobs\SendTelegramNotificationJob;
 use App\Models\TelegramNotificationLog;
 use App\Models\TelegramSetting;
 use App\Services\Telegram\TelegramClient;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -189,5 +191,72 @@ class TelegramController extends Controller
         SendTelegramNotificationJob::dispatch($log->id);
 
         return back()->with('success', 'Notifikasi Telegram dijadwalkan ulang.');
+    }
+
+    private function waGatewayUrl(): string
+    {
+        return rtrim((string) env('WA_GATEWAY_URL', 'http://127.0.0.1:3001'), '/');
+    }
+
+    public function waStatus(): JsonResponse
+    {
+        try {
+            $res = Http::timeout(5)->get($this->waGatewayUrl().'/status');
+
+            return response()->json($res->json() ?? ['connected' => false, 'status' => 'offline'], $res->status());
+        } catch (Throwable) {
+            return response()->json([
+                'connected' => false,
+                'status' => 'offline',
+                'user' => null,
+                'hasQr' => false,
+            ]);
+        }
+    }
+
+    public function waQr(): JsonResponse
+    {
+        try {
+            $res = Http::timeout(5)->get($this->waGatewayUrl().'/qr');
+
+            return response()->json($res->json() ?? ['connected' => false, 'status' => 'offline', 'qr' => null], $res->status());
+        } catch (Throwable) {
+            return response()->json([
+                'connected' => false,
+                'status' => 'offline',
+                'qr' => null,
+                'user' => null,
+            ]);
+        }
+    }
+
+    public function waSend(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'phone' => ['required', 'string', 'max:30'],
+            'message' => ['required', 'string', 'max:2000'],
+        ]);
+
+        try {
+            $res = Http::timeout(15)->post($this->waGatewayUrl().'/send', $data);
+
+            return response()->json($res->json() ?? ['ok' => false, 'error' => 'Respons tidak valid.'], $res->status());
+        } catch (Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Gateway WA belum aktif di '.$this->waGatewayUrl().'.',
+            ], 503);
+        }
+    }
+
+    public function waLogout(): JsonResponse
+    {
+        try {
+            $res = Http::timeout(10)->post($this->waGatewayUrl().'/logout');
+
+            return response()->json($res->json() ?? ['ok' => false], $res->status());
+        } catch (Throwable) {
+            return response()->json(['ok' => false, 'error' => 'Gateway WA tidak dapat dihubungi.'], 503);
+        }
     }
 }

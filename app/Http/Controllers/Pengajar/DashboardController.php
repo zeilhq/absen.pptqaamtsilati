@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Pengajar;
 
+use App\Enums\AttendanceStatus;
 use App\Http\Controllers\Controller;
 use App\Models\StudentAttendance;
 use App\Models\TeachingGroup;
@@ -55,9 +56,34 @@ class DashboardController extends Controller
                 'students_count' => $session['students_count'],
             ])->values()->all();
 
+        $trendMode = $request->query('trend_mode') === 'monthly' ? 'monthly' : 'yearly';
+        $trendYear = $request->integer('trend_year') ?: $period->year;
+        $trendMonth = max(1, min(12, $request->integer('trend_month') ?: $period->month));
+        $trendPeriod = $trendMode === 'monthly'
+            ? Period::month($trendMonth, $trendYear)
+            : Period::year($trendYear);
+
+        $todayStudentRecords = StudentAttendance::query()
+            ->whereIn('student_id', $studentIds ?: [0])
+            ->whereDate('attendance_date', $today->toDateString())
+            ->get(['status']);
+        $todayStudentHadir = $todayStudentRecords->where('status', AttendanceStatus::Hadir)->count();
+        $todayStudentTotal = $todayStudentRecords->count();
+
         return Inertia::render('pengajar/Dashboard', [
             'period' => $period->toArray(),
+            'trendFilter' => [
+                'mode' => $trendMode,
+                'year' => $trendYear,
+                'month' => $trendMonth,
+            ],
             'studentStats' => $studentStats,
+            'todayStudentStats' => [
+                'hadir' => $todayStudentHadir,
+                'total' => $todayStudentTotal,
+                'hadir_percentage' => $todayStudentTotal > 0 ? round(($todayStudentHadir / $todayStudentTotal) * 100, 1) : 0.0,
+            ],
+            'yearlyStudentTrend' => $stats->students($studentIds, $trendPeriod)['trend'],
             'groups' => $groups->map(fn (TeachingGroup $group): array => [
                 'id' => $group->id,
                 'name' => $group->name,

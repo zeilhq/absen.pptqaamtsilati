@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AcademicGroup;
 use App\Models\Student;
 use App\Models\StudentPromotion;
+use App\Models\TeachingGroup;
 use App\Services\Telegram\TelegramNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,7 @@ class PromotionController extends Controller
     /**
      * @var array<int, array{key: string, label: string, role: string}>
      */
-    private const CHECKLIST = [
+    public const CHECKLIST = [
         ['key' => 'admin_administration', 'label' => 'Administrasi & data santri lengkap', 'role' => 'admin'],
         ['key' => 'admin_tests', 'label' => 'Riwayat hasil tes akademik lengkap', 'role' => 'admin'],
         ['key' => 'leader_reading', 'label' => 'Verifikasi bacaan oleh Ketua Akademik', 'role' => 'leader'],
@@ -34,6 +35,7 @@ class PromotionController extends Controller
         $academicFilter = $request->integer('academic_group_id') ?: null;
         $user = $request->user();
         $academics = AcademicGroup::query()->with('leader:id,name')->withCount('currentStudents')->orderBy('sort_order')->orderBy('name')->get();
+        $academicFilter = $request->integer('academic_group_id') ?: ($academics->first()?->id);
         $ledAcademicIds = $user->isAdmin() ? null : $user->ledAcademicGroups()->pluck('id')->all();
 
         $students = Student::query()
@@ -45,13 +47,13 @@ class PromotionController extends Controller
             ->map(function (Student $student) use ($academics, $user): ?array {
                 $from = $student->currentAcademicGroup;
                 $destination = $this->destinationFor($from, $academics);
+                $record = $student->promotions->first();
 
-                if (! $destination || $student->promotion_status === 'promoted') {
+                if (! $destination || ! $record || $student->promotion_status === 'promoted') {
                     return null;
                 }
 
-                $record = $student->promotions->first();
-                $checklist = $this->mergeChecklist($record?->checklist);
+                $checklist = $this->mergeChecklist($record->checklist, $from);
                 $ready = collect($checklist)->every(fn (array $item): bool => $item['checked']);
 
                 return [
@@ -98,10 +100,66 @@ class PromotionController extends Controller
                 'notified_at' => $p->notified_at?->toIso8601String(),
             ])->all();
 
+        $candidateIds = collect($students)->pluck('student_id')->all();
+
+        $addableByAcademic = Student::query()
+            ->with(['currentAcademicGroup:id,name', 'teachingGroups:id,name'])
+            ->when($ledAcademicIds !== null, fn ($q) => $q->whereIn('current_academic_group_id', $ledAcademicIds ?: [0]))
+            ->when($academicFilter, fn ($q) => $q->where('current_academic_group_id', $academicFilter))
+            ->where('promotion_status', '!=', 'promoted')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Student $student): array => [
+                'student_id' => $student->id,
+                'nis' => $student->nis,
+                'name' => $student->name,
+                'dormitory' => $student->dormitory ?: ($student->currentAcademicGroup?->name ?? 'Tanpa Asrama'),
+                'academic_group_id' => $student->current_academic_group_id,
+                'academic_group' => $student->currentAcademicGroup?->name,
+                'groups' => $student->teachingGroups->pluck('name')->values()->all(),
+                'is_candidate' => in_array($student->id, $candidateIds, true),
+            ])
+            ->values()
+            ->all();
+
+        $teacherGroups = TeachingGroup::query()
+            ->with([
+                'teacher:id,name',
+                'teachers:id,name',
+                'students' => fn ($q) => $q->where('promotion_status', '!=', 'promoted')->orderBy('name'),
+            ])
+            ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
+            ->when($ledAcademicIds !== null, fn ($q) => $q->whereIn('academic_group_id', $ledAcademicIds ?: [0]))
+            ->orderBy('name')
+            ->get()
+            ->map(function (TeachingGroup $group) use ($candidateIds): array {
+                $teacherNames = $group->teachers->pluck('name')->filter()->values()->all();
+                if ($teacherNames === [] && $group->teacher?->name) {
+                    $teacherNames = [$group->teacher->name];
+                }
+
+                return [
+                    'id' => $group->id,
+                    'name' => $group->name,
+                    'teacher_name' => $teacherNames !== [] ? implode(', ', $teacherNames) : $group->name,
+                    'students' => $group->students->map(fn (Student $student): array => [
+                        'student_id' => $student->id,
+                        'nis' => $student->nis,
+                        'name' => $student->name,
+                        'is_candidate' => in_array($student->id, $candidateIds, true),
+                    ])->values()->all(),
+                ];
+            })
+            ->values()
+            ->all();
+
         return Inertia::render('admin/Promotions', [
             'year' => $year,
+            'selectedAcademicId' => $academicFilter,
             'scope' => $user->isAdmin() ? 'admin' : 'akademik',
             'students' => $students,
+            'addableStudents' => $addableByAcademic,
+            'teacherGroups' => $teacherGroups,
             'promoted' => $promoted,
             'academicStats' => $academics->map(fn (AcademicGroup $group): array => [
                 'id' => $group->id,
@@ -122,7 +180,7 @@ class PromotionController extends Controller
     {
         $year = (int) ($request->query('year') ?: now()->year);
         $data = $request->validate([
-            'checklist' => ['required', 'array'],
+            'checklist' => ['present', 'array'],
             'checklist.*.key' => ['required', 'string'],
             'checklist.*.checked' => ['required', 'boolean'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -148,7 +206,7 @@ class PromotionController extends Controller
             'year' => $year,
         ]);
 
-        $current = $this->mergeChecklist($record->checklist);
+        $current = $this->mergeChecklist($record->checklist, $student->currentAcademicGroup);
         $incoming = collect($data['checklist'])->mapWithKeys(fn (array $item): array => [$item['key'] => (bool) $item['checked']])->all();
 
         $updated = [];
@@ -204,7 +262,7 @@ class PromotionController extends Controller
             ->where('year', $year)
             ->first();
 
-        $checklist = $this->mergeChecklist($record?->checklist);
+        $checklist = $this->mergeChecklist($record?->checklist, $from);
 
         if (! $record || ! collect($checklist)->every(fn (array $item): bool => $item['checked'])) {
             return back()->with('error', 'Checklist kesiapan belum lengkap (Admin & Ketua Akademik).');
@@ -240,18 +298,48 @@ class PromotionController extends Controller
         return back()->with('success', "{$student->name} dipindahkan ke {$destination->name} dan Ketua Akademik tujuan telah diberi tahu.");
     }
 
+    public function destroy(Request $request, Student $student): RedirectResponse
+    {
+        $year = (int) ($request->query('year') ?: now()->year);
+        $user = $request->user();
+
+        if ($student->promotion_status === 'promoted') {
+            return back()->with('error', 'Santri sudah dipindahkan sehingga tidak dapat dihapus dari daftar kandidat.');
+        }
+
+        if (! $user->isAdmin() && ! $user->ledAcademicGroups()->whereKey($student->current_academic_group_id)->exists()) {
+            abort(403);
+        }
+
+        StudentPromotion::query()
+            ->where('student_id', $student->id)
+            ->where('year', $year)
+            ->whereNull('promoted_at')
+            ->delete();
+
+        $student->update(['promotion_status' => 'normal']);
+
+        return back()->with('success', "{$student->name} dihapus dari daftar kandidat kenaikan tingkat.");
+    }
+
     /**
      * @param  array<int, array{key: string, label: string, role: string, checked?: bool}>|null  $stored
      * @return array<int, array{key: string, label: string, role: string, checked: bool}>
      */
-    private function mergeChecklist(?array $stored): array
+    private function mergeChecklist(?array $stored, ?AcademicGroup $academic = null): array
     {
         $byKey = collect($stored ?? [])->keyBy('key');
+        $template = $academic?->promotion_requirements;
+        if (! is_array($template) || $template === []) {
+            $template = self::CHECKLIST;
+        }
 
         return array_map(fn (array $item): array => [
-            ...$item,
+            'key' => (string) $item['key'],
+            'label' => (string) $item['label'],
+            'role' => ($item['role'] ?? 'admin') === 'leader' ? 'leader' : 'admin',
             'checked' => (bool) ($byKey->get($item['key'])['checked'] ?? false),
-        ], self::CHECKLIST);
+        ], $template);
     }
 
     /**

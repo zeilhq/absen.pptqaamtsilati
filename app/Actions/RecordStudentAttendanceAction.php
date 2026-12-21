@@ -36,17 +36,15 @@ final class RecordStudentAttendanceAction
             'attendance_date' => ['required', 'date'],
             'records' => ['required', 'array', 'min:1'],
             'records.*.student_id' => ['required', 'integer', 'exists:students,id'],
-            'records.*.status' => ['required', 'in:hadir,alfa,izin'],
-            'records.*.notes' => ['required', 'string', 'min:3', 'max:1000'],
+            'records.*.status' => ['nullable', 'in:hadir,alfa,izin'],
+            'records.*.notes' => ['nullable', 'string', 'max:1000'],
             'records.*.setoran' => ['nullable', 'string', 'max:1000'],
-        ], [
-            'records.*.notes.required' => 'Catatan wajib diisi untuk setiap santri.',
-            'records.*.notes.min' => 'Catatan minimal 3 karakter.',
         ])->validate();
 
-        /** @var TeachingGroup $group */
-        $group = $this->accessibleGroups($actor)->with('teacher')->findOrFail((int) $data['teaching_group_id']);
         $dateString = CarbonImmutable::parse($data['attendance_date'])->toDateString();
+
+        /** @var TeachingGroup $group */
+        $group = $this->accessibleGroups($actor, null, $dateString)->with('teacher')->findOrFail((int) $data['teaching_group_id']);
         /** @var KbmSchedule $schedule */
         $schedule = KbmSchedule::query()->findOrFail((int) $data['kbm_schedule_id']);
 
@@ -58,6 +56,27 @@ final class RecordStudentAttendanceAction
             throw ValidationException::withMessages([
                 'kbm_schedule_id' => 'Jadwal yang dipilih tidak berlaku untuk pengajar kelompok ini pada tanggal tersebut.',
             ]);
+        }
+
+        if (
+            in_array($actor->role, [UserRole::Pengajar, UserRole::Supervisor], true)
+            && (int) $group->teacher_id !== $actor->id
+            && ! $group->teachers()->where('users.id', $actor->id)->exists()
+        ) {
+            $hasSubstitution = $group->substitutions()
+                ->whereDate('substitution_date', $dateString)
+                ->where('substitute_teacher_id', $actor->id)
+                ->where(function (Builder $query) use ($schedule): void {
+                    $query->whereNull('kbm_schedule_id')
+                        ->orWhere('kbm_schedule_id', $schedule->id);
+                })
+                ->exists();
+
+            if (! $hasSubstitution) {
+                throw ValidationException::withMessages([
+                    'kbm_schedule_id' => 'Sesi KBM ini bukan bagian dari jadwal pengganti Anda.',
+                ]);
+            }
         }
 
         $allowedStudentIds = $group->students()->pluck('students.id')->all();
@@ -77,7 +96,7 @@ final class RecordStudentAttendanceAction
      *
      * @return Builder<TeachingGroup>
      */
-    public function accessibleGroups(User $user, ?int $academicGroupId = null): Builder
+    public function accessibleGroups(User $user, ?int $academicGroupId = null, ?string $date = null): Builder
     {
         if ($user->role === UserRole::Admin) {
             return TeachingGroup::query()->when(
@@ -86,15 +105,40 @@ final class RecordStudentAttendanceAction
             );
         }
 
-        if ($user->role === UserRole::Pengajar) {
-            return TeachingGroup::query()->where('teacher_id', $user->id);
+        if ($user->role === UserRole::Supervisor) {
+            $targetDate = $date ?? CarbonImmutable::today()->toDateString();
+
+            return TeachingGroup::query()->whereHas('substitutions', function (Builder $sub) use ($user, $targetDate): void {
+                $sub->whereDate('substitution_date', $targetDate)
+                    ->where('substitute_teacher_id', $user->id);
+            });
         }
 
-        $groupIds = $user->academicGroupIds();
+        if ($user->role === UserRole::Pengajar) {
+            $targetDate = $date ?? CarbonImmutable::today()->toDateString();
 
-        return TeachingGroup::query()->when(
-            $groupIds !== [],
-            fn (Builder $query) => $query->whereIn('academic_group_id', $groupIds),
-        );
+            return TeachingGroup::query()->where(function (Builder $query) use ($user, $targetDate): void {
+                $query->where('teacher_id', $user->id)
+                    ->orWhereHas('teachers', fn (Builder $sub) => $sub->where('users.id', $user->id))
+                    ->orWhereHas('substitutions', function (Builder $sub) use ($user, $targetDate): void {
+                        $sub->whereDate('substitution_date', $targetDate)
+                            ->where('substitute_teacher_id', $user->id);
+                    });
+            });
+        }
+
+        $groupIds = collect($user->academicGroupIds())
+            ->merge($user->ledAcademicGroups()->pluck('id'))
+            ->unique()
+            ->values()
+            ->all();
+
+        return TeachingGroup::query()->where(function (Builder $query) use ($user, $groupIds): void {
+            if ($groupIds !== []) {
+                $query->whereIn('academic_group_id', $groupIds);
+            }
+            $query->orWhere('teacher_id', $user->id)
+                ->orWhereHas('teachers', fn (Builder $sub) => $sub->where('users.id', $user->id));
+        });
     }
 }

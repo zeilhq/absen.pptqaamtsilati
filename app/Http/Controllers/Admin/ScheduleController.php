@@ -19,9 +19,13 @@ use Inertia\Response;
 
 class ScheduleController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        $academics = AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name']);
+        $selectedAcademicId = $request->integer('academic_group_id') ?: ($academics->first()?->id);
+
         return Inertia::render('admin/Schedules', [
+            'selectedAcademicId' => $selectedAcademicId,
             'schedules' => KbmSchedule::query()
                 ->with(['teacher:id,name', 'academicGroup:id,name'])
                 ->orderBy('day_of_week')
@@ -46,7 +50,7 @@ class ScheduleController extends Controller
                 ->get(['id', 'name'])
                 ->all(),
             'groups' => TeachingGroup::query()->orderBy('name')->get(['id', 'name', 'teacher_id', 'academic_group_id'])->all(),
-            'academics' => AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])->all(),
+            'academics' => $academics->all(),
             'days' => DayOfWeek::options(),
         ]);
     }

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import {
@@ -7,10 +7,11 @@ import {
     Check,
     ClipboardList,
     Loader2,
+    Repeat,
     Save,
-    Users,
 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
+import SlidingTabs from '@/components/SlidingTabs.vue';
 import { STATUS_META, type AttendanceStatus } from '@/lib/status';
 import adminAttendanceRoutes from '@/routes/admin/attendance';
 import akademikRoutes from '@/routes/akademik';
@@ -32,6 +33,8 @@ interface GroupRow {
     name: string;
     teacher?: string | null;
     academic_group?: string | null;
+    is_substitute?: boolean;
+    substitute_reason?: string | null;
 }
 interface Option {
     value: string;
@@ -48,13 +51,19 @@ const props = defineProps<{
     dateLabel: string;
     scheduleOptions: Array<{ id: number; label: string }>;
     selectedScheduleId: number | null;
+    holiday?: { reason: string; label: string } | null;
+    substitution?: {
+        original_teacher: string;
+        reason: string | null;
+        time: string | null;
+    } | null;
     students: StudentRow[];
     statusOptions: Option[];
     role: string;
 }>();
 
 const local = reactive<
-    Record<number, { status: AttendanceStatus; notes: string; setoran: string }>
+    Record<number, { status: AttendanceStatus | ''; notes: string; setoran: string }>
 >({});
 const touched = reactive<Record<number, boolean>>({});
 const attempted = ref(false);
@@ -80,7 +89,7 @@ function initLocal() {
     attempted.value = false;
     for (const student of props.students) {
         local[student.id] = {
-            status: student.attendance?.status ?? 'hadir',
+            status: props.holiday ? '' : (student.attendance?.status ?? 'hadir'),
             notes: student.attendance?.notes ?? '',
             setoran: student.attendance?.setoran ?? '',
         };
@@ -88,7 +97,7 @@ function initLocal() {
 }
 
 initLocal();
-watch(() => props.students, initLocal, { deep: false });
+watch(() => [props.students, props.holiday] as const, initLocal, { deep: false });
 watch(
     () => [props.selectedGroupId, props.date, props.selectedScheduleId] as const,
     () => {
@@ -109,10 +118,8 @@ const counts = computed(() => {
     return c;
 });
 
-function isNotesInvalid(studentId: number): boolean {
-    const notes = (local[studentId]?.notes ?? '').trim();
-
-    return (attempted.value || touched[studentId]) && notes.length < 3;
+function isNotesInvalid(_studentId: number): boolean {
+    return false;
 }
 
 const isReady = computed(
@@ -152,6 +159,14 @@ function onAcademicChange(event: Event) {
 
 function onGroupChange(event: Event) {
     applyFilters({ group: Number((event.target as HTMLSelectElement).value) });
+}
+
+function shortTeacherName(name: string | null | undefined): string {
+    if (!name) {
+        return '';
+    }
+    const cleaned = name.trim().replace(/^(ustadzah|ustadz|ust\.?)\s+/i, '');
+    return `Ust. ${cleaned}`;
 }
 
 function onDateChange(event: Event) {
@@ -196,24 +211,14 @@ function submit() {
     }
     attempted.value = true;
 
-    const invalidIds = props.students
-        .filter((s) => (local[s.id]?.notes ?? '').trim().length < 3)
-        .map((s) => s.id);
-
-    if (invalidIds.length > 0) {
-        triggerShake(invalidIds);
-        const first = document.getElementById(`notes-${invalidIds[0]}`);
-        first?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        window.setTimeout(() => first?.focus({ preventScroll: true }), 280);
-        return;
-    }
-
     const url =
         props.role === 'admin'
             ? adminAttendanceRoutes.santri.store.url()
             : props.role === 'akademik'
               ? akademikRoutes.studentAttendance.store.url()
-              : pengajarRoutes.studentAttendance.store.url();
+              : props.role === 'supervisor'
+                ? '/supervisor/student-attendance'
+                : pengajarRoutes.studentAttendance.store.url();
 
     form.transform(() => ({
         teaching_group_id: props.selectedGroupId,
@@ -221,7 +226,7 @@ function submit() {
         attendance_date: props.date,
         records: props.students.map((s) => ({
             student_id: s.id,
-            status: local[s.id].status,
+            status: local[s.id].status || null,
             notes: local[s.id].notes.trim(),
             setoran: local[s.id].setoran.trim() || null,
         })),
@@ -242,120 +247,141 @@ onBeforeUnmount(() => shakeTimers.forEach((t) => window.clearTimeout(t)));
 <template>
     <AppShell
         title="Absensi Santri"
-        :subtitle="`${selectedGroup?.name ?? 'Pilih kelompok'} • ${dateLabel}`"
+        :subtitle="`${selectedGroup?.name ?? 'Kelompok'}${selectedGroup?.teacher ? ` — ${selectedGroup.teacher}` : ''}${selectedGroup?.academic_group ? ` • ${selectedGroup.academic_group}` : ''} • ${dateLabel}`"
+        :show-period="false"
+        :hide-sub-tabs="true"
+        :inline-actions="true"
+        :back-href="
+            role === 'admin'
+                ? adminAttendanceRoutes.index.url({
+                      query: selectedAcademicId ? { academic_group_id: selectedAcademicId } : {},
+                  })
+                : undefined
+        "
     >
         <template #actions>
-            <span class="chip chip-accent"
-                ><Users class="h-3.5 w-3.5" /> {{ students.length }} santri</span
+            <label
+                class="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-[10px] border border-line bg-surface px-2.5 text-xs text-muted sm:h-[40px] sm:gap-2 sm:px-3"
             >
+                <CalendarDays class="h-4 w-4 shrink-0" />
+                <input
+                    id="filter-date"
+                    :value="date"
+                    type="date"
+                    class="w-[116px] bg-transparent text-xs font-semibold text-ink outline-none sm:w-auto sm:text-sm"
+                    aria-label="Tanggal KBM"
+                    @change="onDateChange"
+                />
+            </label>
         </template>
 
-        <!-- Filters -->
-        <div class="card card-pad mb-4">
-            <div
-                class="grid gap-3"
-                :class="academics?.length ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'"
+        <!-- Group switcher styled like academic group tabs (shows teacher name for substituted groups & akademik) -->
+        <div
+            v-if="
+                (role === 'akademik' && groups.length > 0) ||
+                groups.length > 1 ||
+                groups.some((g) => g.is_substitute)
+            "
+            class="mb-4 flex flex-wrap gap-2"
+            role="tablist"
+            aria-label="Pilih kelompok santri"
+        >
+            <button
+                v-for="g in groups"
+                :key="g.id"
+                type="button"
+                role="tab"
+                :aria-selected="selectedGroupId === g.id"
+                class="inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all"
+                :class="
+                    selectedGroupId === g.id
+                        ? 'border-transparent bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'border-line bg-surface text-ink hover:border-[color:var(--ink)]/25'
+                "
+                @click="applyFilters({ group: g.id })"
             >
-                <div v-if="academics?.length">
-                    <label class="label" for="filter-academic">Program Akademik</label>
-                    <select
-                        id="filter-academic"
-                        class="select"
-                        :value="selectedAcademicId ?? ''"
-                        @change="onAcademicChange"
-                    >
-                        <option value="">Semua Akademik</option>
-                        <option v-for="acad in academics" :key="acad.id" :value="acad.id">
-                            {{ acad.name }}
-                        </option>
-                    </select>
-                </div>
-                <div>
-                    <label class="label" for="filter-group">Kelompok Pengajar</label>
-                    <select
-                        id="filter-group"
-                        class="select"
-                        :value="selectedGroupId ?? ''"
-                        :disabled="groups.length === 0"
-                        @change="onGroupChange"
-                    >
-                        <option v-if="groups.length === 0" value="">Belum ada kelompok</option>
-                        <option v-for="g in groups" :key="g.id" :value="g.id">
-                            {{ g.name }}{{ g.teacher ? ` — ${g.teacher}` : '' }}
-                        </option>
-                    </select>
-                </div>
-                <div>
-                    <label class="label" for="filter-date">Tanggal KBM</label>
-                    <div class="relative">
-                        <CalendarDays
-                            class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
-                        />
-                        <input
-                            id="filter-date"
-                            :value="date"
-                            type="date"
-                            class="input !pl-9"
-                            @change="onDateChange"
-                        />
-                    </div>
-                </div>
-                <div>
-                    <label class="label" for="filter-schedule">Sesi / Jam KBM</label>
-                    <select
-                        id="filter-schedule"
-                        class="select"
-                        :value="selectedScheduleId ?? ''"
-                        :disabled="scheduleOptions.length === 0"
-                        @change="onScheduleChange"
-                    >
-                        <option v-if="scheduleOptions.length === 0" value="">
-                            Tidak ada jadwal efektif
-                        </option>
-                        <option v-for="s in scheduleOptions" :key="s.id" :value="s.id">
-                            {{ s.label }}
-                        </option>
-                    </select>
-                </div>
+                <Repeat v-if="g.is_substitute" class="h-3.5 w-3.5 shrink-0" />
+                <span>{{
+                    g.is_substitute || role === 'akademik'
+                        ? shortTeacherName(g.teacher) || g.name
+                        : g.name
+                }}</span>
+                <span
+                    v-if="g.is_substitute"
+                    class="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                    :class="
+                        selectedGroupId === g.id
+                            ? 'bg-black/15 text-current'
+                            : 'bg-hadir-soft text-hadir-ink'
+                    "
+                >
+                    Pengganti
+                </span>
+            </button>
+        </div>
+
+        <!-- Animated sliding KBM session bar (underline, no box) -->
+        <SlidingTabs
+            v-if="scheduleOptions.length"
+            class="mb-4"
+            variant="underline"
+            aria-label="Sesi / Jam KBM"
+            :items="
+                scheduleOptions.map((session, idx) => ({
+                    key: session.id,
+                    prefix: `KBM ${idx + 1}`,
+                    label: session.label,
+                    active: selectedScheduleId === session.id,
+                }))
+            "
+            @select="(key) => applyFilters({ schedule: Number(key) })"
+        />
+
+        <!-- Holiday banner when session is marked libur -->
+        <div
+            v-if="holiday"
+            class="mb-4 rounded-xl border border-dashed border-[color:var(--muted)]/50 bg-[color:var(--surface-2)] px-4 py-3 text-xs text-ink"
+        >
+            <span class="chip chip-neutral mr-2 !px-2 !py-0.5 !text-[10px] font-bold"> LIBUR </span>
+            {{ holiday.label }}
+        </div>
+
+        <!-- Substitution banner when acting as substitute teacher -->
+        <div
+            v-if="substitution"
+            class="mb-4 flex items-start gap-3 rounded-xl border border-hadir/35 bg-hadir-soft/65 px-4 py-3 text-xs text-hadir-ink"
+        >
+            <span
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-hadir text-[#0a0a0a]"
+            >
+                <Repeat class="h-4 w-4" />
+            </span>
+            <div class="min-w-0 flex-1">
+                <p class="font-bold">
+                    Menggantikan {{ substitution.original_teacher }}
+                    <span v-if="substitution.time" class="mono font-semibold">
+                        ({{ substitution.time }})
+                    </span>
+                </p>
+                <p class="mt-0.5 opacity-90">
+                    Daftar santri di bawah adalah santri dari pengajar yang Anda gantikan hari
+                    ini<span v-if="substitution.reason">— {{ substitution.reason }}</span>.
+                </p>
             </div>
-            <p class="mt-3 text-xs text-slate-500">
-                <CalendarDays class="mr-1 inline h-3.5 w-3.5 text-slate-400" />
-                {{ dateLabel }}
-                <span v-if="selectedGroup?.teacher">
-                    • Pengajar:
-                    <strong class="text-slate-600">{{ selectedGroup.teacher }}</strong></span
-                >
-                <span v-if="selectedGroup?.academic_group">
-                    • {{ selectedGroup.academic_group }}</span
-                >
-            </p>
         </div>
 
         <!-- Server-side validation errors -->
         <div
             v-if="form.errors.kbm_schedule_id || form.errors.records || form.errors.records"
-            class="anim-rise mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+            class="anim-rise mb-4 rounded-xl border border-alfa/30 bg-alfa-soft px-4 py-3 text-sm font-medium text-alfa-ink"
         >
             <AlertCircle class="mr-1.5 inline h-4 w-4" />
             {{ form.errors.kbm_schedule_id || form.errors.records || form.errors.records }}
         </div>
 
-        <!-- Client-side summary warning -->
-        <div
-            v-if="attempted && students.some((s) => (local[s.id]?.notes ?? '').trim().length < 3)"
-            class="anim-rise mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-            role="alert"
-        >
-            <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-            <span
-                >Catatan wajib diisi (minimal 3 karakter) untuk setiap santri sebelum menyimpan
-                absensi. Field yang kosong telah ditandai merah.</span
-            >
-        </div>
-
         <div v-if="!isReady" class="card flex flex-col items-center px-4 py-14 text-center">
-            <ClipboardList class="h-10 w-10 text-slate-300" />
-            <p class="mt-3 text-sm font-semibold text-slate-600">
+            <ClipboardList class="h-10 w-10 text-muted" />
+            <p class="mt-3 text-sm font-semibold text-ink">
                 {{
                     groups.length === 0
                         ? 'Anda belum memiliki kelompok untuk diabsen.'
@@ -364,7 +390,7 @@ onBeforeUnmount(() => shakeTimers.forEach((t) => window.clearTimeout(t)));
                           : 'Belum ada santri aktif di kelompok ini.'
                 }}
             </p>
-            <p class="mt-1 max-w-md text-xs text-slate-400">
+            <p class="mt-1 max-w-md text-xs text-muted">
                 {{
                     scheduleOptions.length === 0
                         ? 'Coba pilih tanggal lain atau hubungi Admin untuk pengaturan jam KBM.'
@@ -374,28 +400,25 @@ onBeforeUnmount(() => shakeTimers.forEach((t) => window.clearTimeout(t)));
         </div>
 
         <template v-else>
-            <div v-stagger class="space-y-2.5">
-                <div
-                    v-for="student in students"
-                    :key="student.id"
-                    class="card px-4 py-3.5"
-                    :class="{
-                        'anim-shake': shakeIds.includes(student.id),
-                        'ring-2 ring-red-200': isNotesInvalid(student.id),
-                    }"
-                >
+            <div class="max-h-[calc(100dvh-290px)] min-h-[260px] overflow-y-auto pr-1 pb-2">
+                <div v-stagger class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <div
-                        class="grid items-start gap-3 lg:grid-cols-[minmax(0,0.9fr)_auto_minmax(0,1.4fr)] lg:gap-4"
+                        v-for="student in students"
+                        :key="student.id"
+                        class="card flex flex-col justify-between gap-3 p-4"
+                        :class="{
+                            'anim-shake': shakeIds.includes(student.id),
+                        }"
                     >
                         <div class="min-w-0">
-                            <p class="truncate text-sm font-semibold text-ink">
+                            <p class="truncate text-sm font-bold text-ink">
                                 {{ student.name }}
                             </p>
-                            <p class="mono mt-0.5 text-xs text-slate-500">{{ student.nis }}</p>
+                            <p class="mono mt-0.5 text-xs text-muted">{{ student.nis }}</p>
                         </div>
 
                         <div
-                            class="status-group flex gap-1.5"
+                            class="status-group grid grid-cols-3 gap-1.5"
                             role="group"
                             :aria-label="`Status kehadiran ${student.name}`"
                         >
@@ -403,76 +426,53 @@ onBeforeUnmount(() => shakeTimers.forEach((t) => window.clearTimeout(t)));
                                 v-for="status in statusOrder"
                                 :key="status"
                                 type="button"
-                                class="status-option flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold sm:flex-none"
+                                class="status-option flex items-center justify-center gap-1 rounded-[9px] border px-2.5 py-2 text-xs font-bold"
                                 :class="
                                     local[student.id]?.status === status
                                         ? status === 'hadir'
-                                            ? 'border-transparent bg-hadir text-white shadow-sm'
+                                            ? 'border-transparent bg-hadir text-[#0a0a0a] shadow-sm'
                                             : status === 'alfa'
-                                              ? 'border-transparent bg-alfa text-white shadow-sm'
-                                              : 'border-transparent bg-izin text-white shadow-sm'
-                                        : `${STATUS_META[status].chip} border-transparent opacity-80 hover:opacity-100`
+                                              ? 'border-transparent bg-alfa text-[#0a0a0a] shadow-sm'
+                                              : 'border-transparent bg-izin text-[#0a0a0a] shadow-sm'
+                                        : `${STATUS_META[status].chip} border-transparent opacity-85 hover:opacity-100`
                                 "
                                 :aria-pressed="local[student.id]?.status === status"
-                                @click="local[student.id].status = status"
+                                @click="
+                                    local[student.id].status =
+                                        local[student.id].status === status ? '' : status
+                                "
                             >
                                 <Check
                                     v-if="local[student.id]?.status === status"
-                                    class="h-3.5 w-3.5"
+                                    class="h-3.5 w-3.5 shrink-0"
                                 />
                                 {{ STATUS_META[status].label }}
                             </button>
                         </div>
 
-                        <div>
-                            <textarea
-                                :id="`notes-${student.id}`"
-                                v-model="local[student.id].notes"
-                                rows="2"
-                                class="textarea !min-h-[44px] text-sm"
-                                :class="{ 'field-error': isNotesInvalid(student.id) }"
-                                :placeholder="
-                                    local[student.id]?.status === 'alfa'
-                                        ? 'Wajib: alasan alfa / tindak lanjut…'
-                                        : local[student.id]?.status === 'izin'
-                                          ? 'Wajib: keterangan izin…'
-                                          : 'Wajib: catatan pembelajaran…'
-                                "
-                                :aria-invalid="isNotesInvalid(student.id)"
-                                :aria-label="`Catatan untuk ${student.name}`"
-                                @blur="touched[student.id] = true"
-                            />
-                            <p
-                                v-if="isNotesInvalid(student.id)"
-                                class="mt-1 flex items-center gap-1 text-[11px] font-semibold text-alfa"
-                            >
-                                <AlertCircle class="h-3 w-3" /> Catatan wajib diisi (min. 3
-                                karakter).
-                            </p>
-                            <input
-                                v-model="local[student.id].setoran"
-                                type="text"
-                                class="input mt-1.5 !py-1.5 text-xs"
-                                maxlength="1000"
-                                placeholder="Setoran / materi yang disetorkan (opsional)…"
-                                :aria-label="`Setoran untuk ${student.name}`"
-                            />
-                        </div>
+                        <textarea
+                            v-model="local[student.id].setoran"
+                            rows="2"
+                            class="textarea !min-h-[72px] w-full text-sm"
+                            maxlength="1000"
+                            placeholder="Setoran / keterangan (opsional)…"
+                            :aria-label="`Setoran atau keterangan untuk ${student.name}`"
+                        />
                     </div>
                 </div>
             </div>
 
-            <!-- Sticky save bar -->
-            <div class="sticky bottom-3 z-10 mt-4">
+            <!-- Solid pinned bottom save bar -->
+            <div class="sticky bottom-0 z-20 -mx-1 mt-3 bg-canvas/95 px-1 pt-2 pb-3 backdrop-blur">
                 <div
-                    class="card flex flex-wrap items-center justify-between gap-3 px-4 py-3 shadow-lg"
+                    class="flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-4"
                 >
                     <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
                         <span class="chip chip-hadir">Hadir {{ counts.hadir }}</span>
                         <span class="chip chip-alfa">Alfa {{ counts.alfa }}</span>
                         <span class="chip chip-izin">Izin {{ counts.izin }}</span>
                     </div>
-                    <div class="btn-pair">
+                    <div class="grid grid-cols-2 gap-2 sm:flex sm:items-center">
                         <button
                             type="button"
                             class="btn btn-outline pair-item"

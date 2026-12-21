@@ -2,11 +2,15 @@
 
 namespace App\Http\Controllers\Akademik;
 
+use App\Enums\ApprovalStatus;
+use App\Enums\AttendanceStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicGroup;
+use App\Models\StudentAttendance;
 use App\Models\TeacherAttendance;
 use App\Models\TeachingGroup;
 use App\Services\AttendanceStatistics;
+use App\Services\UnrecordedSessions;
 use App\Support\Period;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -14,7 +18,7 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request, AttendanceStatistics $stats): Response
+    public function __invoke(Request $request, AttendanceStatistics $stats, UnrecordedSessions $unrecorded): Response
     {
         $user = $request->user();
         $period = Period::fromRequest($request);
@@ -65,10 +69,79 @@ class DashboardController extends Controller
                 'reason' => $a->reason,
             ])->all();
 
+        $alfaStudents = StudentAttendance::query()
+            ->where('status', 'alfa')
+            ->whereIn('student_id', $studentIds === [] ? [0] : $studentIds)
+            ->whereBetween('attendance_date', [$period->startBound(), $period->endBound()])
+            ->selectRaw('student_id, count(*) as total')
+            ->groupBy('student_id')
+            ->orderByDesc('total')
+            ->limit(10)
+            ->with('student:id,name,nis')
+            ->get()
+            ->map(fn (StudentAttendance $row): array => [
+                'student_id' => $row->student_id,
+                'name' => $row->student?->name ?? '-',
+                'nis' => $row->student?->nis ?? '-',
+                'total' => (int) $row->total,
+            ])->all();
+
+        $unrecordedToday = $unrecorded->forDate(now())
+            ->filter(fn (array $session): bool => in_array($session['group']->academic_group_id, $allGroupIds, true))
+            ->map(fn (array $session): array => [
+                'teaching_group' => $session['group']->name,
+                'teacher' => $session['teacher']->name,
+                'time' => $session['schedule']->timeRange(),
+                'students_count' => $session['students_count'],
+            ])
+            ->values()
+            ->all();
+
+        $trendMode = $request->query('trend_mode') === 'monthly' ? 'monthly' : 'yearly';
+        $trendYear = $request->integer('trend_year') ?: $period->year;
+        $trendMonth = max(1, min(12, $request->integer('trend_month') ?: $period->month));
+        $trendPeriod = $trendMode === 'monthly'
+            ? Period::month($trendMonth, $trendYear)
+            : Period::year($trendYear);
+
+        $todayStudentRecords = StudentAttendance::query()
+            ->whereIn('student_id', $studentIds ?: [0])
+            ->whereDate('attendance_date', now()->toDateString())
+            ->get(['status']);
+        $todayStudentHadir = $todayStudentRecords->where('status', AttendanceStatus::Hadir)->count();
+        $todayStudentTotal = $todayStudentRecords->count();
+
+        $todayTeacherRecords = TeacherAttendance::query()
+            ->whereIn('teacher_id', $teacherIds ?: [0])
+            ->where('approval_status', ApprovalStatus::Approved)
+            ->whereDate('attendance_date', now()->toDateString())
+            ->get(['status']);
+        $todayTeacherHadir = $todayTeacherRecords->where('status', AttendanceStatus::Hadir)->count();
+        $todayTeacherTotal = $todayTeacherRecords->count();
+
         return Inertia::render('akademik/Dashboard', [
             'period' => $period->toArray(),
+            'trendFilter' => [
+                'mode' => $trendMode,
+                'year' => $trendYear,
+                'month' => $trendMonth,
+            ],
             'studentStats' => $stats->students($studentIds, $period),
             'teacherStats' => $stats->teachers($teacherIds, $period),
+            'todayStudentStats' => [
+                'hadir' => $todayStudentHadir,
+                'total' => $todayStudentTotal,
+                'hadir_percentage' => $todayStudentTotal > 0 ? round(($todayStudentHadir / $todayStudentTotal) * 100, 1) : 0.0,
+            ],
+            'todayTeacherStats' => [
+                'hadir' => $todayTeacherHadir,
+                'total' => $todayTeacherTotal,
+                'hadir_percentage' => $todayTeacherTotal > 0 ? round(($todayTeacherHadir / $todayTeacherTotal) * 100, 1) : 0.0,
+            ],
+            'yearlyStudentTrend' => $stats->students($studentIds, $trendPeriod)['trend'],
+            'yearlyTeacherTrend' => $stats->teachers($teacherIds, $trendPeriod)['trend'],
+            'alfaStudents' => $alfaStudents,
+            'unrecordedToday' => $unrecordedToday,
             'groups' => $academicGroups->map(fn (AcademicGroup $group): array => [
                 'id' => $group->id,
                 'name' => $group->name,
@@ -105,6 +178,7 @@ class DashboardController extends Controller
                 'own_group_students' => $teachingGroups->whereIn('academic_group_id', $ownGroupIds)->sum(fn (TeachingGroup $tg): int => $tg->students->count()),
                 'teachers' => count($teacherIds),
                 'pending_leaves' => collect($leaveRows)->where('approval_status', 'pending')->count(),
+                'unrecorded_today' => count($unrecordedToday),
             ],
         ]);
     }

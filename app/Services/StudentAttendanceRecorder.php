@@ -21,7 +21,7 @@ final class StudentAttendanceRecorder
     /**
      * Upsert attendance rows for one group/schedule/date and notify Alfa events.
      *
-     * @param  array<int, array{student_id: int|string, status: string, notes: string}>  $records
+     * @param  array<int, array{student_id: int|string, status: string, notes?: string|null, setoran?: string|null}>  $records
      * @return Collection<int, StudentAttendance>
      */
     public function record(TeachingGroup $group, KbmSchedule $schedule, string $date, array $records, User $recorder): Collection
@@ -35,11 +35,20 @@ final class StudentAttendanceRecorder
                 ->whereDate('attendance_date', $date)
                 ->first();
 
+            $statusValue = isset($record['status']) ? trim((string) $record['status']) : '';
+            if ($statusValue === '') {
+                if ($attendance) {
+                    $attendance->delete();
+                }
+
+                continue;
+            }
+
             $values = [
                 'teaching_group_id' => $group->id,
                 'recorded_by' => $recorder->id,
-                'status' => $record['status'],
-                'notes' => trim((string) $record['notes']),
+                'status' => $statusValue,
+                'notes' => trim((string) ($record['notes'] ?? '')),
                 'setoran' => isset($record['setoran']) && trim((string) $record['setoran']) !== '' ? trim((string) $record['setoran']) : null,
             ];
 

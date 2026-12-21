@@ -1,7 +1,19 @@
-<script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
-import { router } from '@inertiajs/vue3';
-import { AlertCircle, KeyRound, Loader2, Pencil, Plus, Power, Search, ShieldCheck, Trash2, Users } from 'lucide-vue-next';
+﻿<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue';
+import { router, usePage } from '@inertiajs/vue3';
+import {
+    AlertCircle,
+    ChevronDown,
+    KeyRound,
+    Loader2,
+    Pencil,
+    Plus,
+    Power,
+    Search,
+    ShieldCheck,
+    Trash2,
+    Users,
+} from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import Modal from '@/components/Modal.vue';
 import teacherRoutes from '@/routes/admin/teachers';
@@ -33,9 +45,26 @@ const props = defineProps<{
     roleOptions: Array<{ value: string; label: string }>;
 }>();
 
+const page = usePage();
 const search = ref('');
 const roleFilter = ref('');
 const academicFilter = ref<string>('');
+
+function syncAcademicFromUrl() {
+    const query = page.url.split('?')[1] ?? '';
+    const params = new URLSearchParams(query);
+    const urlRole = params.get('role');
+    if (urlRole === 'supervisor' || urlRole === 'admin') {
+        roleFilter.value = urlRole;
+        academicFilter.value = '';
+        return;
+    }
+    roleFilter.value = '';
+    const id = params.get('academic_group_id');
+    academicFilter.value = id || (props.academics[0] ? String(props.academics[0].id) : '');
+}
+syncAcademicFromUrl();
+watch(() => page.url, syncAcademicFromUrl);
 const busy = ref(false);
 const error = ref('');
 const photoInput = ref<HTMLInputElement | null>(null);
@@ -46,9 +75,17 @@ const filtered = computed(() => {
     const acId = academicFilter.value ? Number(academicFilter.value) : null;
 
     return props.teachers.filter((t) => {
-        const matchQ = !q || t.name.toLowerCase().includes(q) || t.username.toLowerCase().includes(q) || t.email.toLowerCase().includes(q) || (t.division ?? '').toLowerCase().includes(q);
+        const matchQ =
+            !q ||
+            t.name.toLowerCase().includes(q) ||
+            t.username.toLowerCase().includes(q) ||
+            t.email.toLowerCase().includes(q) ||
+            (t.division ?? '').toLowerCase().includes(q);
         const matchRole = !roleFilter.value || t.role === roleFilter.value;
-        const matchAcademic = !acId || t.academic_groups.some(a => a.id === acId) || t.led_academic_groups.some(a => a.id === acId);
+        const matchAcademic =
+            !acId ||
+            t.academic_groups.some((a) => a.id === acId) ||
+            t.led_academic_groups.some((a) => a.id === acId);
         return matchQ && matchRole && matchAcademic;
     });
 });
@@ -64,6 +101,7 @@ const form = reactive<{
     position: string;
     division: string;
     address: string;
+    academic_group_id: string;
     is_active: boolean;
     password: string;
 }>({
@@ -77,17 +115,26 @@ const form = reactive<{
     position: '',
     division: '',
     address: '',
+    academic_group_id: '',
     is_active: true,
     password: '',
 });
 
-const passwordForm = reactive<{ open: boolean; teacher: TeacherRow | null; password: string; error: string }>({
+const passwordForm = reactive<{
+    open: boolean;
+    teacher: TeacherRow | null;
+    password: string;
+    error: string;
+}>({
     open: false,
     teacher: null,
     password: '',
     error: '',
 });
-const confirmDialog = reactive<{ open: boolean; teacher: TeacherRow | null }>({ open: false, teacher: null });
+const confirmDialog = reactive<{ open: boolean; teacher: TeacherRow | null }>({
+    open: false,
+    teacher: null,
+});
 
 function openForm(teacher?: TeacherRow) {
     error.value = '';
@@ -95,11 +142,18 @@ function openForm(teacher?: TeacherRow) {
     form.name = teacher?.name ?? '';
     form.username = teacher?.username ?? '';
     form.email = teacher?.email ?? '';
-    form.role = teacher?.role ?? 'pengajar';
+    form.role =
+        teacher?.role ??
+        (roleFilter.value === 'supervisor' || roleFilter.value === 'admin'
+            ? roleFilter.value
+            : 'pengajar');
     form.wa_number = teacher?.wa_number ?? '';
     form.position = teacher?.position ?? '';
     form.division = teacher?.division ?? '';
     form.address = teacher?.address ?? '';
+    form.academic_group_id = teacher
+        ? ''
+        : academicFilter.value || (props.academics[0] ? String(props.academics[0].id) : '');
     form.is_active = teacher?.is_active ?? true;
     form.password = '';
     if (photoInput.value) {
@@ -108,7 +162,43 @@ function openForm(teacher?: TeacherRow) {
     form.open = true;
 }
 
-function save() {
+async function compressToWebp(file: File, maxSize = 600, quality = 0.78): Promise<File> {
+    if (!file.type.startsWith('image/')) {
+        return file;
+    }
+
+    try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            bitmap.close();
+            return file;
+        }
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        bitmap.close();
+
+        const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, 'image/webp', quality),
+        );
+        if (!blob) {
+            return file;
+        }
+
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+        return new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+    } catch {
+        return file;
+    }
+}
+
+async function save() {
     if (busy.value) {
         return;
     }
@@ -127,6 +217,9 @@ function save() {
     data.append('position', form.position);
     data.append('division', form.division);
     data.append('address', form.address);
+    if (!form.id && form.academic_group_id) {
+        data.append('academic_group_id', form.academic_group_id);
+    }
     data.append('is_active', form.is_active ? '1' : '0');
     if (form.password) {
         data.append('password', form.password);
@@ -136,7 +229,7 @@ function save() {
     }
     const file = photoInput.value?.files?.[0];
     if (file) {
-        data.append('photo', file);
+        data.append('photo', await compressToWebp(file));
     }
     router.post(form.id ? teacherRoutes.update.url(form.id) : teacherRoutes.store.url(), data, {
         forceFormData: true,
@@ -165,15 +258,19 @@ function resetPassword() {
         passwordForm.error = 'Kata sandi minimal 8 karakter.';
         return;
     }
-    router.put(teacherRoutes.resetPassword.url(passwordForm.teacher.id), { password: passwordForm.password }, {
-        preserveScroll: true,
-        onSuccess: () => {
-            passwordForm.open = false;
+    router.put(
+        teacherRoutes.resetPassword.url(passwordForm.teacher.id),
+        { password: passwordForm.password },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                passwordForm.open = false;
+            },
+            onError: (errors: Record<string, string>) => {
+                passwordForm.error = Object.values(errors)[0] ?? 'Gagal mereset kata sandi.';
+            },
         },
-        onError: (errors: Record<string, string>) => {
-            passwordForm.error = Object.values(errors)[0] ?? 'Gagal mereset kata sandi.';
-        },
-    });
+    );
 }
 
 function toggleActive(teacher: TeacherRow) {
@@ -198,7 +295,10 @@ const roleChip: Record<string, string> = {
 </script>
 
 <template>
-    <AppShell title="Daftar Pengajar" subtitle="Data pengajar, akademik, dan supervisor beserta akun login dan santri binaan.">
+    <AppShell
+        title="Daftar Pengurus"
+        subtitle="Data pengajar, akademik, dan supervisor beserta akun login dan santri binaan."
+    >
         <template #actions>
             <button type="button" class="btn btn-primary btn-motion" @click="openForm()">
                 <Plus class="h-4 w-4" /> Tambah Akun
@@ -207,142 +307,310 @@ const roleChip: Record<string, string> = {
 
         <div class="mb-3 flex flex-wrap items-center gap-2">
             <div class="relative min-w-[220px] flex-1 sm:max-w-sm">
-                <Search class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input v-model="search" type="search" class="input !pl-9" placeholder="Cari nama, username, divisi…" aria-label="Cari akun" />
+                <Search
+                    class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                />
+                <input
+                    v-model="search"
+                    type="search"
+                    class="input h-[40px] !pl-9"
+                    placeholder="Cari nama, username, divisi…"
+                    aria-label="Cari akun"
+                />
             </div>
-            <select v-model="roleFilter" class="select !w-auto" aria-label="Filter peran">
-                <option value="">Semua peran</option>
-                <option v-for="opt in roleOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-            </select>
-            <select v-model="academicFilter" class="select !w-auto" aria-label="Filter akademik">
-                <option value="">Semua akademik</option>
-                <option v-for="a in academics" :key="a.id" :value="a.id">{{ a.name }}</option>
-            </select>
-            <span class="ml-auto text-xs text-slate-500">{{ filtered.length }} dari {{ teachers.length }} akun</span>
+            <span class="chip chip-neutral mono ml-auto text-[11px]"
+                >{{ filtered.length }} dari {{ teachers.length }} akun</span
+            >
         </div>
 
         <div class="space-y-3">
-            <div v-if="filtered.length === 0" class="card flex flex-col items-center px-4 py-14 text-center">
-                <ShieldCheck class="h-10 w-10 text-slate-300" />
-                <p class="mt-2 text-sm font-semibold text-slate-600">Tidak ada akun ditemukan</p>
+            <div
+                v-if="filtered.length === 0"
+                class="card flex flex-col items-center px-4 py-14 text-center"
+            >
+                <ShieldCheck class="h-10 w-10 text-muted opacity-60" />
+                <p class="mt-2 text-sm font-semibold text-ink">Tidak ada akun ditemukan</p>
+                <p class="mt-0.5 text-xs text-muted">
+                    Coba ubah kata kunci pencarian atau filter di atas.
+                </p>
             </div>
-            <article v-for="teacher in filtered" :key="teacher.id" class="card card-pad">
+            <article
+                v-for="teacher in filtered"
+                :key="teacher.id"
+                class="card card-pad transition-colors hover:border-[color:var(--ink)]/15"
+            >
                 <div class="flex flex-wrap items-start gap-4">
-                    <img v-if="teacher.photo_url" :src="teacher.photo_url" :alt="teacher.name" class="h-16 w-16 rounded-2xl object-cover" />
-                    <div v-else class="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-lg font-bold text-slate-500">{{ teacher.name.slice(0, 2).toUpperCase() }}</div>
+                    <img
+                        v-if="teacher.photo_url"
+                        :src="teacher.photo_url"
+                        :alt="teacher.name"
+                        class="h-14 w-14 rounded-2xl object-cover"
+                    />
+                    <div
+                        v-else
+                        class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[color:var(--surface-2)] text-base font-bold text-muted"
+                    >
+                        {{ teacher.name.slice(0, 2).toUpperCase() }}
+                    </div>
 
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
                             <h2 class="text-sm font-bold text-ink">{{ teacher.name }}</h2>
-                            <span class="chip !py-0.5 !text-[10px]" :class="roleChip[teacher.role] ?? 'chip-neutral'">{{ teacher.role_label }}</span>
-                            <span class="chip !py-0.5 !text-[10px]" :class="teacher.is_active ? 'chip-ok' : 'chip-neutral'">{{ teacher.is_active ? 'Aktif' : 'Nonaktif' }}</span>
+                            <span
+                                class="chip !py-0.5 !text-[10px]"
+                                :class="roleChip[teacher.role] ?? 'chip-neutral'"
+                                >{{ teacher.role_label }}</span
+                            >
+                            <span
+                                class="chip !py-0.5 !text-[10px]"
+                                :class="teacher.is_active ? 'chip-ok' : 'chip-neutral'"
+                                >{{ teacher.is_active ? 'Aktif' : 'Nonaktif' }}</span
+                            >
                         </div>
-                        <p class="mono mt-1 text-xs text-slate-500">@{{ teacher.username }} • {{ teacher.email }}</p>
-                        <p class="mt-1 text-xs text-slate-600">
-                            <span class="font-semibold">{{ teacher.position || 'Pengajar' }}</span>
+                        <p class="mono mt-1 text-xs text-muted">
+                            @{{ teacher.username }} • {{ teacher.email }}
+                        </p>
+                        <p class="mt-1 text-xs text-muted">
+                            <span class="font-semibold text-ink">{{
+                                teacher.position || 'Pengajar'
+                            }}</span>
                             <span v-if="teacher.division"> • {{ teacher.division }}</span>
                             <span v-if="teacher.wa_number"> • WA +{{ teacher.wa_number }}</span>
                         </p>
-                        <p v-if="teacher.address" class="mt-0.5 text-[11px] text-slate-500">{{ teacher.address }}</p>
                         <div class="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                            <span v-for="g in teacher.led_academic_groups" :key="`led-${g.id}`" class="chip chip-info !py-0.5 !text-[10px]">Ketua {{ g.name }}</span>
-                            <span v-for="g in teacher.groups" :key="`grp-${g.id}`" class="chip chip-neutral !py-0.5 !text-[10px]">{{ g.name }}</span>
+                            <span
+                                v-for="g in teacher.led_academic_groups"
+                                :key="`led-${g.id}`"
+                                class="chip chip-info !py-0.5 !text-[10px]"
+                                >Ketua {{ g.name }}</span
+                            >
+                            <span
+                                v-for="g in teacher.groups"
+                                :key="`grp-${g.id}`"
+                                class="chip chip-neutral !py-0.5 !text-[10px]"
+                                >{{ g.name }}</span
+                            >
                         </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2">
-                        <button type="button" class="btn btn-outline btn-sm btn-motion" @click="openReset(teacher)">
+                    <div
+                        class="flex w-full flex-row flex-wrap items-center justify-start gap-1.5 border-t border-line pt-3 sm:w-40 sm:flex-col sm:items-stretch sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4"
+                    >
+                        <button
+                            type="button"
+                            class="btn btn-outline btn-sm btn-motion justify-start sm:w-full"
+                            @click="openReset(teacher)"
+                        >
                             <KeyRound class="h-3.5 w-3.5" /> Reset Sandi
                         </button>
-                        <button type="button" class="btn btn-outline btn-sm btn-motion" @click="toggleActive(teacher)">
-                            <Power class="h-3.5 w-3.5" /> {{ teacher.is_active ? 'Nonaktifkan' : 'Aktifkan' }}
+                        <button
+                            type="button"
+                            class="btn btn-outline btn-sm btn-motion justify-start sm:w-full"
+                            @click="toggleActive(teacher)"
+                        >
+                            <Power class="h-3.5 w-3.5" />
+                            {{ teacher.is_active ? 'Nonaktifkan' : 'Aktifkan' }}
                         </button>
-                        <button type="button" class="btn btn-outline btn-sm btn-motion" @click="openForm(teacher)">
+                        <button
+                            type="button"
+                            class="btn btn-outline btn-sm btn-motion justify-start sm:w-full"
+                            @click="openForm(teacher)"
+                        >
                             <Pencil class="h-3.5 w-3.5" /> Edit
                         </button>
-                        <button type="button" class="btn btn-danger-soft btn-sm btn-motion" @click="(confirmDialog.teacher = teacher), (confirmDialog.open = true)">
-                            <Trash2 class="h-3.5 w-3.5" />
+                        <button
+                            type="button"
+                            class="btn btn-danger-soft btn-sm btn-motion justify-start sm:w-full"
+                            @click="
+                                ((confirmDialog.teacher = teacher), (confirmDialog.open = true))
+                            "
+                        >
+                            <Trash2 class="h-3.5 w-3.5" /> Hapus
                         </button>
                     </div>
                 </div>
 
                 <div v-if="teacher.students.length" class="mt-3 border-t border-line pt-2.5">
-                    <button type="button" class="flex items-center gap-1.5 text-xs font-semibold text-slate-600" @click="expandedId = expandedId === teacher.id ? null : teacher.id">
-                        <Users class="h-3.5 w-3.5" /> Santri Binaan ({{ teacher.students.length }})
-                      </button>
-                    <div v-if="expandedId === teacher.id" class="mt-2 flex flex-wrap gap-1.5">
-                        <span v-for="s in teacher.students" :key="s.id" class="chip chip-neutral !text-[11px]">
-                            {{ s.name }}<span class="mono font-normal text-slate-400">{{ s.nis }}</span>
+                    <button
+                        type="button"
+                        class="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-semibold text-muted transition-colors hover:text-ink"
+                        :aria-expanded="expandedId === teacher.id"
+                        @click="expandedId = expandedId === teacher.id ? null : teacher.id"
+                    >
+                        <span class="inline-flex items-center gap-1.5">
+                            <Users class="h-3.5 w-3.5" /> Santri Binaan ({{
+                                teacher.students.length
+                            }})
                         </span>
+                        <ChevronDown
+                            class="h-3.5 w-3.5 transition-transform duration-300"
+                            :class="{ 'rotate-180': expandedId === teacher.id }"
+                        />
+                    </button>
+                    <div
+                        class="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                        :class="expandedId === teacher.id ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+                    >
+                        <div class="min-w-0 overflow-hidden">
+                            <div
+                                class="mt-2 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto pb-0.5 pr-1"
+                            >
+                                <span
+                                    v-for="s in teacher.students"
+                                    :key="s.id"
+                                    class="chip chip-neutral max-w-full !text-[11px]"
+                                >
+                                    <span class="truncate">{{ s.name }}</span>
+                                    <span class="mono ml-1 shrink-0 font-normal text-muted">{{
+                                        s.nis
+                                    }}</span>
+                                </span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </article>
         </div>
 
         <!-- Account form -->
-        <Modal :open="form.open" :title="form.id ? 'Edit Akun' : 'Tambah Akun'" max-width="max-w-2xl" @close="form.open = false">
+        <Modal
+            :open="form.open"
+            :title="form.id ? 'Edit Akun' : 'Tambah Akun'"
+            max-width="max-w-2xl"
+            @close="form.open = false"
+        >
             <form class="space-y-3" @submit.prevent="save">
-                <div v-if="error" class="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                <div
+                    v-if="error"
+                    class="rounded-xl border border-alfa/30 bg-alfa-soft px-3 py-2 text-xs font-medium text-alfa-ink"
+                >
                     <AlertCircle class="mr-1 inline h-3.5 w-3.5" />{{ error }}
                 </div>
-                <div class="grid gap-3 sm:grid-cols-2">
+                <div
+                    class="grid gap-3"
+                    :class="
+                        roleFilter !== 'admin' && roleFilter !== 'supervisor'
+                            ? 'sm:grid-cols-2'
+                            : 'grid-cols-1'
+                    "
+                >
                     <div>
                         <label class="label" for="tc-name">Nama Lengkap</label>
-                        <input id="tc-name" v-model="form.name" class="input" required maxlength="120" />
+                        <input
+                            id="tc-name"
+                            v-model="form.name"
+                            class="input"
+                            required
+                            maxlength="120"
+                        />
                     </div>
-                    <div>
-                        <label class="label" for="tc-role">Peran</label>
+                    <div v-if="roleFilter !== 'admin' && roleFilter !== 'supervisor'">
+                        <label class="label" for="tc-role">Peran di Akademik</label>
                         <select id="tc-role" v-model="form.role" class="select">
-                            <option v-for="opt in roleOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                            <option value="pengajar">Pengajar</option>
+                            <option value="akademik">Ketua Akademik</option>
                         </select>
                     </div>
+                </div>
+                <div v-if="!form.id && (form.role === 'pengajar' || form.role === 'akademik')">
+                    <label class="label" for="tc-academic">Akademik</label>
+                    <select id="tc-academic" v-model="form.academic_group_id" class="select">
+                        <option value="">Pilih akademik…</option>
+                        <option v-for="ac in academics" :key="ac.id" :value="String(ac.id)">
+                            {{ ac.name }}
+                        </option>
+                    </select>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div>
                         <label class="label" for="tc-username">Username</label>
-                        <input id="tc-username" v-model="form.username" class="input" required maxlength="50" placeholder="tanpa spasi" />
+                        <input
+                            id="tc-username"
+                            v-model="form.username"
+                            class="input"
+                            required
+                            maxlength="50"
+                            placeholder="tanpa spasi"
+                        />
                     </div>
                     <div>
                         <label class="label" for="tc-email">Email</label>
-                        <input id="tc-email" v-model="form.email" type="email" class="input" required maxlength="150" />
-                    </div>
-                </div>
-                <div class="grid gap-3 sm:grid-cols-3">
-                    <div>
-                        <label class="label" for="tc-position">Jabatan</label>
-                        <input id="tc-position" v-model="form.position" class="input" maxlength="120" placeholder="Pengajar / Ketua Akademik" />
-                    </div>
-                    <div>
-                        <label class="label" for="tc-division">Divisi / Akademik</label>
-                        <input id="tc-division" v-model="form.division" class="input" maxlength="120" placeholder="Yanbu'a" />
-                    </div>
-                    <div>
-                        <label class="label" for="tc-wa">Nomor WhatsApp</label>
-                        <input id="tc-wa" v-model="form.wa_number" class="input mono" maxlength="20" placeholder="081234567890" inputmode="tel" />
+                        <input
+                            id="tc-email"
+                            v-model="form.email"
+                            type="email"
+                            class="input"
+                            required
+                            maxlength="150"
+                        />
                     </div>
                 </div>
                 <div>
-                    <label class="label" for="tc-address">Alamat</label>
-                    <textarea id="tc-address" v-model="form.address" rows="2" class="textarea" maxlength="500" />
+                    <label class="label" for="tc-wa">Nomor WhatsApp</label>
+                    <input
+                        id="tc-wa"
+                        v-model="form.wa_number"
+                        class="input mono"
+                        maxlength="20"
+                        placeholder="081234567890"
+                        inputmode="tel"
+                    />
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div>
-                        <label class="label" for="tc-pass">{{ form.id ? 'Kata Sandi Baru (opsional)' : 'Kata Sandi' }}</label>
-                        <input id="tc-pass" v-model="form.password" type="password" class="input" :required="!form.id" minlength="8" autocomplete="new-password" :placeholder="form.id ? 'Biarkan kosong bila tidak diubah' : 'Minimal 8 karakter'" />
+                        <label class="label" for="tc-pass">{{
+                            form.id ? 'Kata Sandi Baru (opsional)' : 'Kata Sandi'
+                        }}</label>
+                        <input
+                            id="tc-pass"
+                            v-model="form.password"
+                            type="password"
+                            class="input"
+                            :required="!form.id"
+                            minlength="8"
+                            autocomplete="new-password"
+                            :placeholder="
+                                form.id ? 'Biarkan kosong bila tidak diubah' : 'Minimal 8 karakter'
+                            "
+                        />
                     </div>
                     <div>
                         <label class="label" for="tc-photo">Foto (opsional)</label>
-                        <input id="tc-photo" ref="photoInput" type="file" accept="image/*" class="input !py-1.5 text-xs" />
+                        <input
+                            id="tc-photo"
+                            ref="photoInput"
+                            type="file"
+                            accept="image/*"
+                            class="input !py-1.5 text-xs"
+                        />
                     </div>
                 </div>
-                <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-                    <input v-model="form.is_active" type="checkbox" class="h-4 w-4 rounded accent-indigo-600" /> Akun aktif (dapat login)
+                <label class="flex cursor-pointer items-center gap-2 text-sm text-ink">
+                    <input
+                        v-model="form.is_active"
+                        type="checkbox"
+                        class="h-4 w-4 rounded accent-[var(--accent)]"
+                    />
+                    Akun aktif (dapat login)
                 </label>
             </form>
             <template #footer>
                 <div class="btn-pair">
-                    <button type="button" class="btn btn-outline pair-item" style="--pair-index: 0" @click="form.open = false">Batal</button>
-                    <button type="button" class="btn btn-primary pair-item" style="--pair-index: 1" :disabled="busy" @click="save">
+                    <button
+                        type="button"
+                        class="btn btn-outline pair-item"
+                        style="--pair-index: 0"
+                        @click="form.open = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary pair-item"
+                        style="--pair-index: 1"
+                        :disabled="busy"
+                        @click="save"
+                    >
                         <Loader2 v-if="busy" class="h-4 w-4 anim-spin" /> Simpan
                     </button>
                 </div>
@@ -350,32 +618,80 @@ const roleChip: Record<string, string> = {
         </Modal>
 
         <!-- Reset password -->
-        <Modal :open="passwordForm.open" :title="`Reset Kata Sandi — ${passwordForm.teacher?.name ?? ''}`" max-width="max-w-md" @close="passwordForm.open = false">
+        <Modal
+            :open="passwordForm.open"
+            :title="`Reset Kata Sandi — ${passwordForm.teacher?.name ?? ''}`"
+            max-width="max-w-md"
+            @close="passwordForm.open = false"
+        >
             <div class="space-y-3">
-                <div v-if="passwordForm.error" class="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{{ passwordForm.error }}</div>
+                <div
+                    v-if="passwordForm.error"
+                    class="rounded-xl bg-alfa-soft px-3 py-2 text-xs font-medium text-alfa-ink"
+                >
+                    {{ passwordForm.error }}
+                </div>
                 <div>
                     <label class="label" for="rp-pass">Kata Sandi Baru</label>
-                    <input id="rp-pass" v-model="passwordForm.password" type="password" class="input" minlength="8" autocomplete="new-password" placeholder="Minimal 8 karakter" />
+                    <input
+                        id="rp-pass"
+                        v-model="passwordForm.password"
+                        type="password"
+                        class="input"
+                        minlength="8"
+                        autocomplete="new-password"
+                        placeholder="Minimal 8 karakter"
+                    />
                 </div>
             </div>
             <template #footer>
                 <div class="btn-pair">
-                    <button type="button" class="btn btn-outline pair-item" style="--pair-index: 0" @click="passwordForm.open = false">Batal</button>
-                    <button type="button" class="btn btn-primary pair-item" style="--pair-index: 1" @click="resetPassword">
+                    <button
+                        type="button"
+                        class="btn btn-outline pair-item"
+                        style="--pair-index: 0"
+                        @click="passwordForm.open = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary pair-item"
+                        style="--pair-index: 1"
+                        @click="resetPassword"
+                    >
                         <KeyRound class="h-4 w-4" /> Reset Sandi
                     </button>
                 </div>
             </template>
         </Modal>
 
-        <Modal :open="confirmDialog.open" title="Hapus Akun" max-width="max-w-md" @close="confirmDialog.open = false">
-            <p class="text-sm leading-relaxed text-slate-600">
-                Hapus akun <strong>{{ confirmDialog.teacher?.name }}</strong>? Akun yang masih terhubung dengan kelompok atau absensi tidak dapat dihapus — nonaktifkan saja.
+        <Modal
+            :open="confirmDialog.open"
+            title="Hapus Akun"
+            max-width="max-w-md"
+            @close="confirmDialog.open = false"
+        >
+            <p class="text-sm leading-relaxed text-ink">
+                Hapus akun <strong>{{ confirmDialog.teacher?.name }}</strong>? Akun yang masih
+                terhubung dengan kelompok atau absensi tidak dapat dihapus — nonaktifkan saja.
             </p>
             <template #footer>
                 <div class="btn-pair">
-                    <button type="button" class="btn btn-outline pair-item" style="--pair-index: 0" @click="confirmDialog.open = false">Batal</button>
-                    <button type="button" class="btn btn-danger pair-item" style="--pair-index: 1" @click="confirmDelete">
+                    <button
+                        type="button"
+                        class="btn btn-outline pair-item"
+                        style="--pair-index: 0"
+                        @click="confirmDialog.open = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-danger pair-item"
+                        style="--pair-index: 1"
+                        @click="confirmDelete"
+                    >
                         <Trash2 class="h-4 w-4" /> Ya, Hapus
                     </button>
                 </div>

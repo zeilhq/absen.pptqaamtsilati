@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\RecapReportBuilder;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -19,10 +20,22 @@ class ReportController extends Controller
 {
     public function index(Request $request): Response
     {
+        $academicGroups = AcademicGroup::query()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $isSupervisorScope = $request->query('scope') === 'supervisor';
         $filters = $this->filters($request);
+        if ($isSupervisorScope) {
+            $filters['academic_group_id'] = null;
+        } elseif (! $filters['academic_group_id']) {
+            $filters['academic_group_id'] = $academicGroups->first()?->id;
+        }
         $academicFilter = $filters['academic_group_id'];
 
         return Inertia::render('admin/Reports', [
+            'scope' => $isSupervisorScope ? 'supervisor' : 'academic',
             'reportTypes' => collect(RecapReportBuilder::TYPES)
                 ->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])
                 ->values()
@@ -35,11 +48,7 @@ class ReportController extends Controller
                     ->get(['id', 'nis', 'name'])
                     ->map(fn (Student $s): array => ['id' => $s->id, 'label' => $s->name.' ('.$s->nis.')'])
                     ->all(),
-                'academicGroups' => AcademicGroup::query()
-                    ->orderBy('sort_order')
-                    ->orderBy('name')
-                    ->get(['id', 'name'])
-                    ->all(),
+                'academicGroups' => $academicGroups->all(),
                 'teachingGroups' => TeachingGroup::query()
                     ->with('academicGroup:id,name')
                     ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
@@ -81,6 +90,13 @@ class ReportController extends Controller
             'Content-Disposition' => ($preview ? 'inline' : 'attachment').'; filename="'.$filename.'"',
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
         ]);
+    }
+
+    public function recapData(Request $request, RecapReportBuilder $builder): JsonResponse
+    {
+        $filters = $this->filters($request);
+
+        return response()->json($builder->build($filters));
     }
 
     /**

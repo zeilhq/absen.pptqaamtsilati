@@ -26,11 +26,11 @@ final class SyncTeachingGroupStudentsAction
         $group->load('students');
 
         $addedIds = array_values(array_diff($next, $before));
-        if ($addedIds !== [] && ($group->academic_group_id || $group->academic_level_id)) {
-            Student::query()->whereIn('id', $addedIds)->update(array_filter([
-                'current_academic_group_id' => $group->academic_group_id,
-                'current_level_id' => $group->academic_level_id,
-            ]));
+        if ($addedIds !== [] && $group->academic_group_id) {
+            Student::query()
+                ->whereIn('id', $addedIds)
+                ->whereNull('current_academic_group_id')
+                ->update(['current_academic_group_id' => $group->academic_group_id]);
         }
 
         $added = Student::query()->whereIn('id', array_diff($next, $before))->pluck('name')->all();

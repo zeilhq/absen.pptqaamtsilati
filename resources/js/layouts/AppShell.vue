@@ -1,9 +1,16 @@
+<script lang="ts">
+let lastDockPill: { left: number; width: number } | null = null;
+</script>
+
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch, type Component } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import {
     AlertCircle,
+    ArrowLeft,
+    Bell,
     Bot,
+    CalendarCheck2,
     CalendarClock,
     CalendarOff,
     CheckCircle2,
@@ -21,14 +28,19 @@ import {
     Moon,
     PanelLeftClose,
     PanelLeftOpen,
+    Repeat,
     Search,
     Send,
+    Settings,
     Sun,
     TrendingUp,
+    UserCheck,
     Users,
     X,
 } from 'lucide-vue-next';
+import Modal from '@/components/Modal.vue';
 import PeriodToggle from '@/components/PeriodToggle.vue';
+import SlidingTabs from '@/components/SlidingTabs.vue';
 import { useActiveIndicator } from '@/composables/useActiveIndicator';
 import { logout } from '@/routes';
 import adminRoutes from '@/routes/admin';
@@ -55,7 +67,14 @@ interface NavGroup {
     items: NavItem[];
 }
 
-defineProps<{ title: string; subtitle?: string; showPeriod?: boolean }>();
+defineProps<{
+    title: string;
+    subtitle?: string;
+    showPeriod?: boolean;
+    hideSubTabs?: boolean;
+    backHref?: string;
+    inlineActions?: boolean;
+}>();
 
 const page = usePage();
 
@@ -76,6 +95,70 @@ const user = computed(
 const role = computed(() => user.value.role);
 const roleClass = computed(() => `role-${role.value}`);
 
+interface NotificationModalPayload {
+    title: string;
+    author: string;
+    date: string;
+    content: string;
+}
+
+interface NotificationItem {
+    key: string;
+    title: string;
+    description: string;
+    count: number;
+    href: string | null;
+    tone: string;
+    modal?: NotificationModalPayload | null;
+}
+
+const notifications = computed<NotificationItem[]>(
+    () =>
+        (
+            page.props as {
+                notifications?: NotificationItem[];
+            }
+        ).notifications ?? [],
+);
+
+const totalNotificationCount = computed(() =>
+    notifications.value.reduce((sum, item) => sum + item.count, 0),
+);
+const pendingLeaveCount = computed(
+    () => notifications.value.find((n) => n.key === 'pending_leaves')?.count ?? 0,
+);
+const notifOpen = ref(false);
+const activeNotifModal = ref<{
+    open: boolean;
+    title: string;
+    author: string;
+    date: string;
+    content: string;
+    href: string | null;
+}>({
+    open: false,
+    title: '',
+    author: '',
+    date: '',
+    content: '',
+    href: null,
+});
+
+function openNotificationModal(item: NotificationItem) {
+    notifOpen.value = false;
+    if (!item.modal) {
+        return;
+    }
+    activeNotifModal.value = {
+        open: true,
+        title: item.modal.title,
+        author: item.modal.author,
+        date: item.modal.date,
+        content: item.modal.content,
+        href: item.href,
+    };
+}
+
 const academicGroups = computed<Array<{ id: number; name: string; code: string | null }>>(
     () =>
         (
@@ -85,18 +168,21 @@ const academicGroups = computed<Array<{ id: number; name: string; code: string |
         ).academicGroups ?? [],
 );
 
-function buildAcademicSubItems(baseHref: string): NavSubItem[] {
+const hasActiveSubstitution = computed<boolean>(() =>
+    Boolean((page.props as { hasActiveSubstitution?: boolean }).hasActiveSubstitution),
+);
+
+function buildAcademicSubItems(baseHref: string, includeAll = false): NavSubItem[] {
     if (!academicGroups.value.length) {
         return [];
     }
 
-    return [
-        { label: 'Semua Akademik', href: baseHref },
-        ...academicGroups.value.map((group) => ({
-            label: group.name,
-            href: `${baseHref}?academic_group_id=${group.id}`,
-        })),
-    ];
+    const items = academicGroups.value.map((group) => ({
+        label: group.name,
+        href: `${baseHref}?academic_group_id=${group.id}`,
+    }));
+
+    return includeAll ? [{ label: 'Semua Akademik', href: baseHref }, ...items] : items;
 }
 
 const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
@@ -106,11 +192,29 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             items: [
                 { label: 'Dashboard', href: adminRoutes.dashboard.url(), icon: LayoutDashboard },
                 {
+                    key: 'admin-students',
+                    label: 'Data Anak',
+                    href: adminRoutes.students.index.url(),
+                    icon: GraduationCap,
+                    children: buildAcademicSubItems(adminRoutes.students.index.url()),
+                },
+                {
                     key: 'admin-attendance',
                     label: 'Absensi',
                     href: adminRoutes.attendance.index.url(),
                     icon: ClipboardList,
-                    children: buildAcademicSubItems(adminRoutes.attendance.index.url()),
+                    children: [
+                        ...buildAcademicSubItems(adminRoutes.attendance.index.url(), false),
+                        {
+                            label: 'Libur',
+                            href: `${adminRoutes.attendance.index.url()}?tab=libur`,
+                        },
+                    ],
+                },
+                {
+                    label: 'Pengganti Pengajar',
+                    href: '/admin/substitutions',
+                    icon: Repeat,
                 },
             ],
         },
@@ -118,19 +222,28 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             label: 'Master Data',
             items: [
                 {
-                    key: 'admin-students',
-                    label: 'Data Anak',
-                    href: adminRoutes.students.index.url(),
-                    icon: GraduationCap,
-                    children: buildAcademicSubItems(adminRoutes.students.index.url()),
+                    key: 'admin-teachers',
+                    label: 'Daftar Pengurus',
+                    href: adminRoutes.teachers.index.url(),
+                    icon: Users,
+                    children: [
+                        ...buildAcademicSubItems(adminRoutes.teachers.index.url(), false),
+                        {
+                            label: 'Supervisor',
+                            href: `${adminRoutes.teachers.index.url()}?role=supervisor`,
+                        },
+                        {
+                            label: 'Admin',
+                            href: `${adminRoutes.teachers.index.url()}?role=admin`,
+                        },
+                    ],
                 },
-                { label: 'Daftar Pengajar', href: adminRoutes.teachers.index.url(), icon: Users },
                 {
                     key: 'admin-groups',
                     label: 'Kelompok',
                     href: adminRoutes.groups.index.url(),
                     icon: Layers,
-                    children: buildAcademicSubItems(adminRoutes.groups.index.url()),
+                    children: buildAcademicSubItems(adminRoutes.groups.index.url(), false),
                 },
             ],
         },
@@ -139,18 +252,18 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             items: [
                 {
                     key: 'admin-academics',
-                    label: 'Akademik & Jam KBM',
-                    href: adminRoutes.academics.index.url(),
+                    label: 'Jam KBM',
+                    href: adminRoutes.schedules.index.url(),
                     icon: CalendarClock,
-                    extra: ['/admin/schedules'],
-                    children: buildAcademicSubItems(adminRoutes.academics.index.url()),
+                    extra: ['/admin/academics'],
+                    children: buildAcademicSubItems(adminRoutes.schedules.index.url(), false),
                 },
                 {
                     key: 'admin-tests',
                     label: 'Hasil Tes',
                     href: adminRoutes.tests.index.url(),
                     icon: ClipboardCheck,
-                    children: buildAcademicSubItems(adminRoutes.tests.index.url()),
+                    children: buildAcademicSubItems(adminRoutes.tests.index.url(), false),
                 },
                 {
                     key: 'admin-promotions',
@@ -169,7 +282,13 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     label: 'Laporan Rekap',
                     href: adminRoutes.reports.index.url(),
                     icon: FileText,
-                    children: buildAcademicSubItems(adminRoutes.reports.index.url()),
+                    children: [
+                        ...buildAcademicSubItems(adminRoutes.reports.index.url(), false),
+                        {
+                            label: 'Supervisor',
+                            href: `${adminRoutes.reports.index.url()}?scope=supervisor`,
+                        },
+                    ],
                 },
                 {
                     label: 'Notifikasi Telegram',
@@ -177,6 +296,8 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     icon: Send,
                 },
                 { label: 'AI Agent', href: adminRoutes.aiAgent.index.url(), icon: Bot },
+                { label: 'Pengaturan', href: '/admin/settings', icon: Settings },
+                { label: 'Pengaturan Akun', href: '/admin/account', icon: UserCheck },
             ],
         },
     ],
@@ -190,10 +311,26 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     icon: LayoutDashboard,
                 },
                 {
+                    key: 'supervisor-students',
+                    label: 'Data Anak',
+                    href: '/supervisor/students',
+                    icon: GraduationCap,
+                    children: buildAcademicSubItems('/supervisor/students'),
+                },
+                {
                     label: 'Absensi Pengajar',
                     href: supervisorRoutes.teacherAttendance.index.url(),
-                    icon: ClipboardCheck,
+                    icon: UserCheck,
                 },
+                ...(hasActiveSubstitution.value
+                    ? [
+                          {
+                              label: 'Absensi Santri',
+                              href: '/supervisor/student-attendance',
+                              icon: CalendarCheck2,
+                          },
+                      ]
+                    : []),
             ],
         },
         {
@@ -205,14 +342,36 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     icon: CalendarOff,
                 },
                 {
+                    label: 'Libur KBM',
+                    href: '/supervisor/holidays',
+                    icon: CalendarClock,
+                },
+                {
+                    label: 'Pengganti Pengajar',
+                    href: '/supervisor/substitutions',
+                    icon: Repeat,
+                },
+                {
+                    key: 'supervisor-groups',
+                    label: 'Kelompok',
+                    href: '/supervisor/groups',
+                    icon: Layers,
+                    children: buildAcademicSubItems('/supervisor/groups', false),
+                },
+                {
                     label: 'Pantauan & Koordinasi',
                     href: supervisorRoutes.monitoring.index.url(),
                     icon: Eye,
                 },
                 {
-                    label: 'Log WhatsApp',
-                    href: supervisorRoutes.waLogs.index.url(),
-                    icon: MessageCircle,
+                    label: 'Export Laporan',
+                    href: '/supervisor/reports',
+                    icon: FileText,
+                },
+                {
+                    label: 'Pengaturan Akun',
+                    href: '/supervisor/account',
+                    icon: Settings,
                 },
             ],
         },
@@ -223,9 +382,16 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             items: [
                 { label: 'Dashboard', href: akademikRoutes.dashboard.url(), icon: LayoutDashboard },
                 {
+                    key: 'akademik-students',
+                    label: 'Data Anak',
+                    href: '/akademik/students',
+                    icon: Users,
+                    children: buildAcademicSubItems('/akademik/students'),
+                },
+                {
                     label: 'Absensi Santri',
                     href: akademikRoutes.studentAttendance.index.url(),
-                    icon: ClipboardList,
+                    icon: CalendarCheck2,
                 },
             ],
         },
@@ -238,6 +404,16 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     icon: CalendarOff,
                 },
                 {
+                    label: 'Absen Pengajar',
+                    href: '/akademik/teacher-monitoring',
+                    icon: UserCheck,
+                },
+                {
+                    label: 'Monitor Santri',
+                    href: '/akademik/student-monitoring',
+                    icon: Eye,
+                },
+                {
                     label: 'Kenaikan Tingkat',
                     href: akademikRoutes.promotions.index.url(),
                     icon: TrendingUp,
@@ -246,6 +422,11 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     label: 'Laporan PDF Santri',
                     href: akademikRoutes.reports.index.url(),
                     icon: GraduationCap,
+                },
+                {
+                    label: 'Pengaturan Akun',
+                    href: '/akademik/account',
+                    icon: Settings,
                 },
             ],
         },
@@ -256,9 +437,16 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             items: [
                 { label: 'Dashboard', href: pengajarRoutes.dashboard.url(), icon: LayoutDashboard },
                 {
+                    key: 'pengajar-students',
+                    label: 'Data Anak',
+                    href: '/pengajar/students',
+                    icon: GraduationCap,
+                    children: buildAcademicSubItems('/pengajar/students'),
+                },
+                {
                     label: 'Absensi Santri',
                     href: pengajarRoutes.studentAttendance.index.url(),
-                    icon: ClipboardList,
+                    icon: CalendarCheck2,
                 },
             ],
         },
@@ -270,6 +458,11 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     href: pengajarRoutes.reports.index.url(),
                     icon: GraduationCap,
                 },
+                {
+                    label: 'Pengaturan Akun',
+                    href: '/pengajar/account',
+                    icon: Settings,
+                },
             ],
         },
     ],
@@ -277,6 +470,96 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
 
 const navGroups = computed<NavGroup[]>(() => navGroupsByRole.value[role.value] ?? []);
 const navItems = computed<NavItem[]>(() => navGroups.value.flatMap((g) => g.items));
+const hasMobileDock = computed(
+    () => role.value === 'supervisor' || role.value === 'akademik' || role.value === 'pengajar',
+);
+const dockCenterHref = computed(() => {
+    if (role.value === 'supervisor') {
+        return supervisorRoutes.teacherAttendance.index.url();
+    }
+    if (role.value === 'akademik') {
+        return akademikRoutes.studentAttendance.index.url();
+    }
+    if (role.value === 'pengajar') {
+        return pengajarRoutes.studentAttendance.index.url();
+    }
+    return '';
+});
+const mobileDockItems = computed<NavItem[]>(() => {
+    const items = navItems.value.filter((i) => !i.key?.endsWith('-students')).slice(0, 5);
+    const centerHref = dockCenterHref.value;
+    const centerItem = items.find((i) => i.href === centerHref);
+    if (!centerItem) {
+        return items;
+    }
+    const others = items.filter((i) => i.href !== centerHref);
+    const splitAt = others.length <= 2 ? 1 : 2;
+    return [...others.slice(0, splitAt), centerItem, ...others.slice(splitAt, splitAt + 2)];
+});
+const activeSubItems = computed<NavSubItem[]>(
+    () => navItems.value.find((item) => isActive(item))?.children ?? [],
+);
+
+/* Sliding pill animation for Supervisor mobile dock */
+const dockTrackRef = ref<HTMLElement | null>(null);
+const dockItemEls = new Map<string, HTMLElement>();
+const dockPill = ref<{ left: number; width: number; visible: boolean }>({
+    left: lastDockPill?.left ?? 0,
+    width: lastDockPill?.width ?? 44,
+    visible: Boolean(lastDockPill),
+});
+
+function setDockItemRef(href: string, el: unknown) {
+    const domEl = (el as { $el?: HTMLElement } | null)?.$el ?? (el as HTMLElement | null);
+    if (domEl instanceof HTMLElement) {
+        dockItemEls.set(href, domEl);
+    } else {
+        dockItemEls.delete(href);
+    }
+}
+
+function updateDockPill() {
+    const track = dockTrackRef.value;
+    if (!track) {
+        return;
+    }
+    const activeItem = mobileDockItems.value.find(
+        (i) => i.href !== dockCenterHref.value && isActive(i),
+    );
+    if (!activeItem) {
+        dockPill.value = { ...dockPill.value, visible: false };
+        return;
+    }
+    const el = dockItemEls.get(activeItem.href);
+    if (!el) {
+        dockPill.value = { ...dockPill.value, visible: false };
+        return;
+    }
+    const pillWidth = 44;
+    const left = el.offsetLeft + (el.offsetWidth - pillWidth) / 2;
+    lastDockPill = { left, width: pillWidth };
+    dockPill.value = { left, width: pillWidth, visible: true };
+}
+
+onMounted(() => {
+    window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+            updateDockPill();
+        });
+    });
+    window.addEventListener('resize', updateDockPill);
+});
+
+onBeforeUnmount(() => {
+    window.removeEventListener('resize', updateDockPill);
+});
+
+watch(
+    () => [page.url, role.value],
+    () => {
+        nextTick(() => updateDockPill());
+    },
+);
 
 const openMenuKey = ref<string | null>(null);
 
@@ -389,6 +672,66 @@ const timeText = computed(() =>
         .replaceAll('.', ':'),
 );
 
+interface TodayKbmSlot {
+    academic: string;
+    label: string;
+    start: string;
+    end: string;
+    is_holiday: boolean;
+    holiday_reason: string | null;
+}
+
+const todayKbmSchedules = computed<TodayKbmSlot[]>(
+    () => (page.props as { todayKbmSchedules?: TodayKbmSlot[] }).todayKbmSchedules ?? [],
+);
+const kbmOpen = ref(false);
+
+const currentKbmBanner = computed(() => {
+    const hh = String(now.value.getHours()).padStart(2, '0');
+    const mm = String(now.value.getMinutes()).padStart(2, '0');
+    const current = `${hh}:${mm}`;
+    const slots = todayKbmSchedules.value;
+
+    const active = slots.filter((s) => s.start <= current && current < s.end);
+    if (active.length > 0) {
+        const allHoliday = active.every((s) => s.is_holiday);
+        const summary = active.map((s) => `${s.label} ${s.academic}`).join(' · ');
+        return {
+            tone: allHoliday ? ('holiday' as const) : ('active' as const),
+            mobileLabel: allHoliday ? 'Libur' : 'KBM Berlangsung',
+            title: allHoliday ? 'KBM Libur' : 'Sedang KBM',
+            detail: summary,
+            sub: allHoliday
+                ? active.find((s) => s.holiday_reason)?.holiday_reason || 'Libur terjadwal'
+                : `${active[0].start}–${active[0].end} WIB`,
+            items: active,
+        };
+    }
+
+    const upcoming = slots.filter((s) => s.start > current);
+    if (upcoming.length > 0) {
+        const nextStart = upcoming[0].start;
+        const nextBatch = upcoming.filter((s) => s.start === nextStart);
+        return {
+            tone: 'upcoming' as const,
+            mobileLabel: 'KBM Berikutnya',
+            title: 'KBM Berikutnya',
+            detail: nextBatch.map((s) => `${s.label} ${s.academic}`).join(' · '),
+            sub: `Mulai ${nextStart} WIB`,
+            items: nextBatch,
+        };
+    }
+
+    return {
+        tone: 'idle' as const,
+        mobileLabel: slots.length ? 'KBM Selesai' : 'Libur / Kosong',
+        title: 'Status KBM',
+        detail: slots.length ? 'KBM hari ini selesai' : 'Tidak ada jadwal KBM',
+        sub: slots.length ? `${slots.length} sesi terjadwal` : 'Hari ini',
+        items: slots,
+    };
+});
+
 const gregorianText = computed(() =>
     new Intl.DateTimeFormat('id-ID', {
         weekday: 'long',
@@ -398,19 +741,40 @@ const gregorianText = computed(() =>
     }).format(now.value),
 );
 
+const hijriOffset = ref<number>(0);
+
+function readHijriOffset() {
+    try {
+        const saved = Number(localStorage.getItem('pptqa-hijri-offset') ?? 0);
+        hijriOffset.value = Number.isFinite(saved) && saved >= -2 && saved <= 2 ? saved : 0;
+    } catch {
+        hijriOffset.value = 0;
+    }
+}
+
+readHijriOffset();
+const onHijriChanged = () => readHijriOffset();
+window.addEventListener('pptqa-hijri-changed', onHijriChanged);
+
+onBeforeUnmount(() => {
+    window.removeEventListener('pptqa-hijri-changed', onHijriChanged);
+});
+
 const hijriText = computed(() => {
+    const adjusted = new Date(now.value);
+    adjusted.setDate(adjusted.getDate() + hijriOffset.value);
     try {
         return new Intl.DateTimeFormat('id-ID-u-ca-islamic-umalqura', {
             day: 'numeric',
             month: 'long',
             year: 'numeric',
-        }).format(now.value);
+        }).format(adjusted);
     } catch {
         return new Intl.DateTimeFormat('id-ID-u-ca-islamic', {
             day: 'numeric',
             month: 'long',
             year: 'numeric',
-        }).format(now.value);
+        }).format(adjusted);
     }
 });
 
@@ -606,7 +970,18 @@ try {
                                 :aria-current="isActive(item) ? 'page' : undefined"
                             >
                                 <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" />
-                                <span v-if="!sidebarMini" class="truncate">{{ item.label }}</span>
+                                <span v-if="!sidebarMini" class="flex-1 truncate">{{
+                                    item.label
+                                }}</span>
+                                <span
+                                    v-if="
+                                        role === 'supervisor' &&
+                                        pendingLeaveCount > 0 &&
+                                        item.href === supervisorRoutes.leaveRequests.index.url()
+                                    "
+                                    class="h-2.5 w-2.5 shrink-0 rounded-full bg-alfa ring-2 ring-[color:var(--surface)]"
+                                    :title="`${pendingLeaveCount} izin pengajar menunggu ACC`"
+                                />
                             </Link>
                         </li>
                     </ul>
@@ -786,7 +1161,7 @@ try {
                     style="background: color-mix(in srgb, var(--frame) 90%, transparent)"
                 >
                     <div
-                        class="flex min-h-[56px] flex-wrap items-center gap-2 px-4 py-2.5 sm:px-5 lg:flex-nowrap"
+                        class="mx-auto flex min-h-[56px] max-w-[1280px] flex-wrap items-center gap-2 px-4 py-2.5 sm:px-5 lg:flex-nowrap"
                     >
                         <button
                             type="button"
@@ -834,13 +1209,224 @@ try {
                             </div>
                         </div>
 
-                        <div class="hidden flex-1 sm:block" />
-
-                        <div class="ml-auto flex items-center gap-2">
-                            <PeriodToggle v-if="showPeriod !== false" />
+                        <!-- Live KBM status badge next to clock & calendar -->
+                        <div class="relative shrink-0">
                             <button
                                 type="button"
-                                class="btn btn-outline btn-icon btn-motion"
+                                class="flex h-[40px] shrink-0 cursor-pointer items-center gap-2 rounded-[10px] border px-3 text-xs font-bold transition-all sm:h-[42px]"
+                                :class="
+                                    currentKbmBanner.tone === 'active'
+                                        ? 'border-hadir/45 bg-hadir-soft text-hadir-ink'
+                                        : currentKbmBanner.tone === 'holiday'
+                                          ? 'border-izin/45 bg-izin-soft text-izin-ink'
+                                          : 'border-line bg-surface text-muted opacity-65 hover:opacity-100'
+                                "
+                                :title="`${currentKbmBanner.title}: ${currentKbmBanner.detail} (${currentKbmBanner.sub})`"
+                                :aria-expanded="kbmOpen"
+                                aria-label="Status KBM saat ini"
+                                @click="kbmOpen = !kbmOpen"
+                            >
+                                <span
+                                    class="h-2 w-2 shrink-0 rounded-full"
+                                    :class="
+                                        currentKbmBanner.tone === 'active'
+                                            ? 'animate-pulse bg-hadir'
+                                            : currentKbmBanner.tone === 'holiday'
+                                              ? 'bg-izin'
+                                              : 'bg-[color:var(--muted)]/50'
+                                    "
+                                />
+                                <span>{{
+                                    currentKbmBanner.tone === 'holiday' ? 'KBM Libur' : 'KBM'
+                                }}</span>
+                            </button>
+
+                            <div
+                                v-if="kbmOpen"
+                                class="fixed inset-0 z-40"
+                                @click="kbmOpen = false"
+                            />
+                            <div
+                                v-if="kbmOpen"
+                                class="anim-rise absolute left-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-[color:var(--surface)] shadow-xl"
+                            >
+                                <div
+                                    class="flex items-center justify-between border-b border-line px-4 py-3"
+                                >
+                                    <p class="text-xs font-bold text-ink">
+                                        {{ currentKbmBanner.title }}
+                                    </p>
+                                    <span class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]">
+                                        {{ currentKbmBanner.items.length }} KBM
+                                    </span>
+                                </div>
+
+                                <div
+                                    v-if="currentKbmBanner.items.length === 0"
+                                    class="px-4 py-6 text-center text-xs text-muted"
+                                >
+                                    Tidak ada jadwal KBM hari ini.
+                                </div>
+                                <ul
+                                    v-else
+                                    class="max-h-72 divide-y divide-[color:var(--line)] overflow-y-auto"
+                                >
+                                    <li
+                                        v-for="(slot, idx) in currentKbmBanner.items"
+                                        :key="`${slot.academic}-${slot.label}-${idx}`"
+                                        class="flex items-start justify-between gap-3 px-4 py-2.5"
+                                    >
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-bold text-ink">
+                                                {{ slot.label }} · {{ slot.academic }}
+                                            </p>
+                                            <p class="mono mt-0.5 text-[11px] text-muted">
+                                                {{ slot.start }}–{{ slot.end }} WIB
+                                            </p>
+                                            <p
+                                                v-if="slot.is_holiday && slot.holiday_reason"
+                                                class="mt-0.5 text-[11px] text-izin-ink"
+                                            >
+                                                Libur: {{ slot.holiday_reason }}
+                                            </p>
+                                        </div>
+                                        <span
+                                            class="chip shrink-0 !px-2 !py-0.5 !text-[10px] font-bold"
+                                            :class="
+                                                slot.is_holiday
+                                                    ? 'chip-izin'
+                                                    : currentKbmBanner.tone === 'active'
+                                                      ? 'chip-hadir'
+                                                      : 'chip-neutral'
+                                            "
+                                        >
+                                            {{
+                                                slot.is_holiday
+                                                    ? 'Libur'
+                                                    : currentKbmBanner.tone === 'active'
+                                                      ? 'Berlangsung'
+                                                      : 'Jadwal'
+                                            }}
+                                        </span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+
+                        <div class="hidden flex-1 sm:block" />
+
+                        <div class="ml-auto flex shrink-0 items-center gap-2">
+                            <PeriodToggle v-if="showPeriod !== false" />
+                            <div
+                                v-if="
+                                    role === 'admin' ||
+                                    role === 'supervisor' ||
+                                    role === 'akademik' ||
+                                    role === 'pengajar'
+                                "
+                                class="relative"
+                            >
+                                <button
+                                    type="button"
+                                    class="btn btn-outline btn-icon btn-motion relative !h-[40px] !w-[40px] !rounded-[10px]"
+                                    title="Notifikasi"
+                                    aria-label="Notifikasi"
+                                    @click="notifOpen = !notifOpen"
+                                >
+                                    <Bell class="h-4 w-4" />
+                                    <span
+                                        v-if="totalNotificationCount > 0"
+                                        class="mono absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-alfa px-1 text-[9.5px] font-bold text-white"
+                                    >
+                                        {{
+                                            totalNotificationCount > 99
+                                                ? '99+'
+                                                : totalNotificationCount
+                                        }}
+                                    </span>
+                                </button>
+                                <div
+                                    v-if="notifOpen"
+                                    class="fixed inset-0 z-40"
+                                    @click="notifOpen = false"
+                                />
+                                <div
+                                    v-if="notifOpen"
+                                    class="anim-rise absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-[color:var(--surface)] shadow-xl"
+                                >
+                                    <div
+                                        class="flex items-center justify-between border-b border-line px-4 py-3"
+                                    >
+                                        <p class="text-xs font-bold text-ink">Notifikasi</p>
+                                        <span
+                                            class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]"
+                                        >
+                                            {{ notifications.length }} hal
+                                        </span>
+                                    </div>
+                                    <div
+                                        v-if="notifications.length === 0"
+                                        class="px-4 py-8 text-center text-xs text-muted"
+                                    >
+                                        Semua beres, tidak ada pemberitahuan baru.
+                                    </div>
+                                    <ul
+                                        v-else
+                                        class="max-h-96 divide-y divide-[color:var(--line)] overflow-y-auto"
+                                    >
+                                        <li v-for="item in notifications" :key="item.key">
+                                            <button
+                                                v-if="item.modal"
+                                                type="button"
+                                                class="flex w-full cursor-pointer items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[color:var(--surface-2)]"
+                                                @click="openNotificationModal(item)"
+                                            >
+                                                <div class="min-w-0 flex-1">
+                                                    <p class="text-xs font-bold text-ink">
+                                                        {{ item.title }}
+                                                    </p>
+                                                    <p class="mt-0.5 text-[11px] text-muted">
+                                                        {{ item.description }}
+                                                    </p>
+                                                </div>
+                                                <span
+                                                    class="chip chip-neutral shrink-0 !px-2 !py-0.5 !text-[10px] font-bold"
+                                                >
+                                                    Pesan
+                                                </span>
+                                            </button>
+                                            <Link
+                                                v-else-if="item.href"
+                                                :href="item.href"
+                                                class="flex items-start justify-between gap-3 px-4 py-3 transition-colors hover:bg-[color:var(--surface-2)]"
+                                                @click="notifOpen = false"
+                                            >
+                                                <div class="min-w-0 flex-1">
+                                                    <p class="text-xs font-bold text-ink">
+                                                        {{ item.title }}
+                                                    </p>
+                                                    <p class="mt-0.5 text-[11px] text-muted">
+                                                        {{ item.description }}
+                                                    </p>
+                                                </div>
+                                                <span
+                                                    class="chip mono shrink-0 !px-2 !py-0.5 !text-[10px] font-bold"
+                                                    :class="
+                                                        item.tone === 'alfa'
+                                                            ? 'chip-alfa'
+                                                            : 'chip-izin'
+                                                    "
+                                                >
+                                                    {{ item.count }}
+                                                </span>
+                                            </Link>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                class="btn btn-outline btn-icon btn-motion !h-[40px] !w-[40px] !rounded-[10px]"
                                 :title="isDark ? 'Mode Terang' : 'Mode Gelap'"
                                 :aria-label="
                                     isDark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'
@@ -854,17 +1440,32 @@ try {
                     </div>
                 </header>
 
-                <main class="w-full px-4 pt-3 pb-6 sm:px-5 sm:pt-4">
+                <main
+                    class="mx-auto w-full max-w-[1280px] px-4 pt-3 sm:px-5 sm:pt-4"
+                    :class="hasMobileDock ? 'pb-24 lg:pb-6' : 'pb-6'"
+                >
                     <div
-                        class="no-print mb-[18px] flex flex-col items-start justify-between gap-2.5 sm:flex-row sm:items-end sm:gap-4"
+                        class="no-print mb-[18px] flex justify-between gap-2.5 sm:flex-row sm:items-end sm:gap-4"
+                        :class="inlineActions ? 'flex-row items-center' : 'flex-col items-start'"
                     >
                         <div class="min-w-0">
-                            <h1
-                                class="font-display text-[clamp(26px,2.6vw,32px)] leading-[1.08] font-bold tracking-[-0.03em] text-ink"
-                            >
-                                {{ title }}
-                            </h1>
-                            <p v-if="subtitle" class="mt-1.5 text-[13px] text-[#8a8a8a]">
+                            <div class="flex items-center gap-2.5">
+                                <Link
+                                    v-if="backHref"
+                                    :href="backHref"
+                                    class="btn btn-outline btn-icon btn-motion !h-9 !w-9 shrink-0"
+                                    title="Kembali"
+                                    aria-label="Kembali"
+                                >
+                                    <ArrowLeft class="h-4 w-4" />
+                                </Link>
+                                <h1
+                                    class="font-display text-[clamp(26px,2.6vw,32px)] leading-[1.08] font-bold tracking-[-0.03em] text-ink"
+                                >
+                                    {{ title }}
+                                </h1>
+                            </div>
+                            <p v-if="subtitle" class="mt-1.5 text-[13px] text-muted">
                                 {{ subtitle }}
                             </p>
                         </div>
@@ -873,10 +1474,136 @@ try {
                         </div>
                     </div>
 
+                    <!-- Animated sliding academic pill bar -->
+                    <SlidingTabs
+                        v-if="activeSubItems.length && !hideSubTabs"
+                        class="mb-[18px]"
+                        aria-label="Sub-menu akademik"
+                        :items="
+                            activeSubItems.map((sub) => ({
+                                key: sub.href,
+                                label: sub.label,
+                                href: sub.href,
+                                active: isSubActive(sub.href),
+                            }))
+                        "
+                    />
+
                     <slot />
                 </main>
             </div>
         </div>
+
+        <!-- Mobile floating bottom navigation dock (Supervisor, Akademik, Pengajar) -->
+        <nav
+            v-if="hasMobileDock && mobileDockItems.length"
+            class="mobile-dock no-print fixed inset-x-3 bottom-3 z-40 mx-auto h-[64px] max-w-md rounded-2xl lg:hidden"
+            aria-label="Navigasi bawah seluler"
+        >
+            <div
+                ref="dockTrackRef"
+                class="relative z-10 flex h-full items-center justify-around px-2"
+            >
+                <!-- Animated sliding active box -->
+                <span
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-1/2 h-10 -translate-y-1/2 rounded-xl shadow-sm transition-[left,width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    :style="{
+                        left: `${dockPill.left}px`,
+                        width: `${dockPill.width}px`,
+                        opacity: dockPill.visible ? 1 : 0,
+                        background: 'var(--accent)',
+                    }"
+                />
+                <template v-for="item in mobileDockItems" :key="`dock-${item.href}`">
+                    <div
+                        v-if="item.href === dockCenterHref"
+                        class="relative z-10 flex w-16 shrink-0 items-center justify-center"
+                    >
+                        <Link
+                            :href="item.href"
+                            class="flex h-[50px] w-[50px] items-center justify-center rounded-full shadow-md transition-all active:scale-95"
+                            :class="
+                                isActive(item)
+                                    ? 'scale-[1.04] ring-4 ring-[color:var(--accent)]/35'
+                                    : 'ring-4 ring-[color:var(--accent)]/15'
+                            "
+                            style="background: var(--accent); color: var(--accent-ink)"
+                            :title="item.label"
+                            :aria-label="item.label"
+                        >
+                            <component :is="item.icon" class="h-6 w-6" :stroke-width="2.2" />
+                        </Link>
+                    </div>
+                    <Link
+                        v-else
+                        :ref="(el) => setDockItemRef(item.href, el)"
+                        :href="item.href"
+                        class="relative z-10 flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-semibold transition-colors"
+                        :class="isActive(item) ? '' : 'text-muted hover:text-ink'"
+                        :style="isActive(item) ? { color: 'var(--accent-ink)' } : undefined"
+                        :title="item.label"
+                        :aria-label="item.label"
+                    >
+                        <span class="relative flex h-5 w-5 items-center justify-center">
+                            <component :is="item.icon" class="h-4 w-4 shrink-0" />
+                            <span
+                                v-if="
+                                    role === 'supervisor' &&
+                                    pendingLeaveCount > 0 &&
+                                    item.href === supervisorRoutes.leaveRequests.index.url()
+                                "
+                                class="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-alfa ring-1 ring-[color:var(--surface)]"
+                            />
+                        </span>
+                        <span v-if="!isActive(item)" class="max-w-full truncate leading-tight">
+                            {{ item.label }}
+                        </span>
+                    </Link>
+                </template>
+            </div>
+        </nav>
+
+        <!-- Modal detail pesan catatan koordinasi dari notifikasi -->
+        <Modal
+            :open="activeNotifModal.open"
+            :title="activeNotifModal.title"
+            max-width="max-w-md"
+            @close="activeNotifModal.open = false"
+        >
+            <div class="space-y-3">
+                <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
+                    <span class="chip chip-neutral !px-2 !py-0.5 !text-[10px] font-semibold">
+                        {{ activeNotifModal.author }}
+                    </span>
+                    <span v-if="activeNotifModal.date">{{ activeNotifModal.date }}</span>
+                </div>
+                <div
+                    class="rounded-xl border border-line bg-[color:var(--surface-2)]/50 p-3.5 text-sm leading-relaxed whitespace-pre-line text-ink"
+                >
+                    {{ activeNotifModal.content }}
+                </div>
+            </div>
+            <template #footer>
+                <div class="flex items-center justify-end gap-2">
+                    <Link
+                        v-if="activeNotifModal.href"
+                        :href="activeNotifModal.href"
+                        class="btn btn-outline"
+                        @click="activeNotifModal.open = false"
+                    >
+                        Buka Koordinasi
+                    </Link>
+                    <button
+                        type="button"
+                        class="btn btn-primary"
+                        @click="activeNotifModal.open = false"
+                    >
+                        Tutup
+                    </button>
+                </div>
+            </template>
+        </Modal>
 
         <!-- Flash toast -->
         <Teleport to="body">

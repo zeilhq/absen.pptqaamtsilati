@@ -24,24 +24,68 @@ class GroupController extends Controller
     public function index(Request $request): Response
     {
         $period = Period::fromRequest($request);
-        $academicFilter = $request->integer('academic_group_id') ?: null;
+        $user = $request->user();
+        $role = $user?->role;
+        $allowedAcademicIds = [];
+        if ($role === UserRole::Akademik && $user) {
+            $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
+            $allowedAcademicIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
+        }
+
+        $academicGroups = AcademicGroup::query()
+            ->when(
+                $role === UserRole::Akademik,
+                fn ($q) => $q->whereIn('id', $allowedAcademicIds ?: [0]),
+            )
+            ->with(['teachers' => fn ($q) => $q->orderBy('name'), 'leader:id,name', 'levels'])
+            ->withCount('teachingGroups')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        $academicFilter = $request->integer('academic_group_id') ?: ($academicGroups->first()?->id);
+
+        $rawStart = $request->string('start_date')->toString();
+        $rawEnd = $request->string('end_date')->toString();
+        $isValidRange = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawStart) === 1
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawEnd) === 1
+            && $rawStart <= $rawEnd;
+
+        $startDate = $isValidRange ? $rawStart : substr((string) $period->startBound(), 0, 10);
+        $endDate = $isValidRange ? $rawEnd : substr((string) $period->endBound(), 0, 10);
 
         $attendanceRows = StudentAttendance::query()
-            ->whereBetween('attendance_date', [$period->startBound(), $period->endBound()])
-            ->selectRaw('teaching_group_id, status, count(*) as total')
-            ->groupBy('teaching_group_id', 'status')
+            ->whereBetween('attendance_date', [$startDate, $endDate])
+            ->selectRaw('teaching_group_id, student_id, status, count(*) as total')
+            ->groupBy('teaching_group_id', 'student_id', 'status')
             ->get()
             ->groupBy('teaching_group_id');
 
+        $dailyRows = StudentAttendance::query()
+            ->whereBetween('attendance_date', [$startDate, $endDate])
+            ->selectRaw('teaching_group_id, attendance_date, status, count(*) as total')
+            ->groupBy('teaching_group_id', 'attendance_date', 'status')
+            ->orderBy('attendance_date')
+            ->get()
+            ->groupBy('teaching_group_id');
+
+        $baseUrl = match ($role) {
+            UserRole::Supervisor => '/supervisor/groups',
+            UserRole::Akademik => '/akademik/student-monitoring',
+            default => '/admin/groups',
+        };
+
         return Inertia::render('admin/Groups', [
+            'readOnly' => $role !== UserRole::Admin,
+            'baseUrl' => $baseUrl,
+            'pageTitle' => $role === UserRole::Akademik ? 'Monitor Santri' : null,
             'period' => $period->toArray(),
+            'dateRange' => [
+                'start_date' => $startDate,
+                'end_date' => $endDate,
+            ],
             'selectedAcademicId' => $academicFilter,
-            'academicGroups' => AcademicGroup::query()
-                ->with(['teachers' => fn ($q) => $q->orderBy('name'), 'leader:id,name', 'levels'])
-                ->withCount('teachingGroups')
-                ->orderBy('sort_order')
-                ->orderBy('name')
-                ->get()
+            'academicGroups' => $academicGroups
                 ->map(fn (AcademicGroup $group): array => [
                     'id' => $group->id,
                     'name' => $group->name,
@@ -65,42 +109,103 @@ class GroupController extends Controller
                     ])->values()->all(),
                 ])->all(),
             'teachingGroups' => TeachingGroup::query()
-                ->with(['teacher', 'academicGroup', 'level', 'students' => fn ($q) => $q->orderBy('name')])
+                ->with([
+                    'teacher',
+                    'teachers' => fn ($q) => $q->orderBy('name'),
+                    'academicGroup',
+                    'level',
+                    'students' => fn ($q) => $q->orderBy('name'),
+                ])
                 ->when($academicFilter, fn ($q) => $q->where('academic_group_id', $academicFilter))
                 ->orderBy('name')
                 ->get()
-                ->map(function (TeachingGroup $group) use ($attendanceRows): array {
+                ->map(function (TeachingGroup $group) use ($attendanceRows, $dailyRows): array {
                     $stats = ['hadir' => 0, 'alfa' => 0, 'izin' => 0];
+                    $perStudent = [];
+
                     foreach ($attendanceRows->get($group->id, collect()) as $row) {
                         $key = $row->status?->value;
                         if (is_string($key) && array_key_exists($key, $stats)) {
-                            $stats[$key] = (int) $row->total;
+                            $count = (int) $row->total;
+                            $stats[$key] += $count;
+                            $studentId = (int) $row->student_id;
+                            $perStudent[$studentId] ??= ['hadir' => 0, 'alfa' => 0, 'izin' => 0];
+                            $perStudent[$studentId][$key] += $count;
                         }
                     }
                     $total = array_sum($stats);
+
+                    $dailyMap = [];
+                    foreach ($dailyRows->get($group->id, collect()) as $row) {
+                        $dateKey = substr((string) $row->attendance_date, 0, 10);
+                        $statusKey = $row->status?->value;
+                        if ($dateKey !== '' && is_string($statusKey) && in_array($statusKey, ['hadir', 'alfa', 'izin'], true)) {
+                            $dailyMap[$dateKey] ??= ['hadir' => 0, 'alfa' => 0, 'izin' => 0];
+                            $dailyMap[$dateKey][$statusKey] += (int) $row->total;
+                        }
+                    }
+                    ksort($dailyMap);
+                    $daily = [];
+                    foreach ($dailyMap as $dateKey => $dStats) {
+                        $dTotal = array_sum($dStats);
+                        $daily[] = [
+                            'date' => $dateKey,
+                            'hadir' => $dStats['hadir'],
+                            'alfa' => $dStats['alfa'],
+                            'izin' => $dStats['izin'],
+                            'total' => $dTotal,
+                            'hadir_percentage' => $dTotal > 0 ? round($dStats['hadir'] / $dTotal * 100, 1) : 0.0,
+                        ];
+                    }
+
+                    $teachers = $group->teachers;
+                    if ($teachers->isEmpty() && $group->teacher) {
+                        $teachers = collect([$group->teacher]);
+                    }
 
                     return [
                         'id' => $group->id,
                         'name' => $group->name,
                         'teacher_id' => $group->teacher_id,
                         'teacher' => $group->teacher?->name,
+                        'teachers' => $teachers->map(fn (User $teacher): array => [
+                            'id' => $teacher->id,
+                            'name' => $teacher->name,
+                            'role' => $teacher->role->value,
+                            'role_label' => $teacher->role->label(),
+                        ])->values()->all(),
                         'academic_group_id' => $group->academic_group_id,
                         'academic_group' => $group->academicGroup?->name,
                         'academic_level_id' => $group->academic_level_id,
                         'level' => $group->level?->name,
-                        'students' => $group->students->map(fn (Student $student): array => [
-                            'id' => $student->id,
-                            'nis' => $student->nis,
-                            'name' => $student->name,
-                        ])->values()->all(),
+                        'students' => $group->students->map(function (Student $student) use ($perStudent): array {
+                            $sStats = $perStudent[$student->id] ?? ['hadir' => 0, 'alfa' => 0, 'izin' => 0];
+                            $sTotal = array_sum($sStats);
+
+                            return [
+                                'id' => $student->id,
+                                'nis' => $student->nis,
+                                'name' => $student->name,
+                                'attendance' => $sStats + [
+                                    'total' => $sTotal,
+                                    'hadir_percentage' => $sTotal > 0 ? round($sStats['hadir'] / $sTotal * 100, 1) : 0.0,
+                                ],
+                            ];
+                        })->values()->all(),
                         'attendance' => $stats + [
                             'total' => $total,
                             'hadir_percentage' => $total > 0 ? round($stats['hadir'] / $total * 100, 1) : 0.0,
                         ],
+                        'daily' => $daily,
                     ];
                 })->all(),
             'teachers' => User::query()
-                ->whereIn('role', [UserRole::Pengajar->value, UserRole::Akademik->value])
+                ->whereIn('role', [
+                    UserRole::Pengajar->value,
+                    UserRole::Akademik->value,
+                    UserRole::Supervisor->value,
+                    UserRole::Admin->value,
+                ])
                 ->orderBy('name')
                 ->get(['id', 'name', 'role', 'is_active'])
                 ->map(fn (User $user): array => [
@@ -112,13 +217,14 @@ class GroupController extends Controller
                 ])->all(),
             'students' => Student::query()
                 ->orderBy('name')
-                ->get(['id', 'nis', 'name', 'status', 'current_academic_group_id', 'current_level_id'])
+                ->get(['id', 'nis', 'name', 'status', 'dormitory', 'current_academic_group_id', 'current_level_id'])
                 ->map(fn (Student $student): array => [
                     'id' => $student->id,
                     'nis' => $student->nis,
                     'name' => $student->name,
                     'status' => $student->status->value,
                     'status_label' => $student->status->label(),
+                    'dormitory' => $student->dormitory,
                     'current_academic_group_id' => $student->current_academic_group_id,
                     'current_level_id' => $student->current_level_id,
                 ])->all(),
@@ -131,12 +237,25 @@ class GroupController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'academic_group_id' => ['nullable', 'integer', 'exists:academic_groups,id'],
             'academic_level_id' => ['nullable', 'integer', 'exists:academic_levels,id'],
-            'teacher_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'pengajar')],
+            'teacher_id' => ['nullable', 'integer', Rule::exists('users', 'id')],
+            'teacher_ids' => ['nullable', 'array'],
+            'teacher_ids.*' => ['integer', Rule::exists('users', 'id')],
         ]);
 
-        TeachingGroup::query()->create($data);
+        $teacherIds = $this->resolveTeacherIds($data);
+        if ($teacherIds === []) {
+            return back()->withErrors(['teacher_ids' => 'Pilih minimal 1 pengajar untuk kelompok ini.']);
+        }
 
-        return back()->with('success', 'Kelompok pengajar berhasil ditambahkan.');
+        $group = TeachingGroup::query()->create([
+            'name' => $data['name'],
+            'academic_group_id' => $data['academic_group_id'] ?? null,
+            'academic_level_id' => $data['academic_level_id'] ?? null,
+            'teacher_id' => $teacherIds[0],
+        ]);
+        $group->teachers()->sync($teacherIds);
+
+        return back()->with('success', 'Kelompok berhasil ditambahkan.');
     }
 
     public function updateTeachingGroup(Request $request, TeachingGroup $teachingGroup): RedirectResponse
@@ -145,12 +264,47 @@ class GroupController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'academic_group_id' => ['nullable', 'integer', 'exists:academic_groups,id'],
             'academic_level_id' => ['nullable', 'integer', 'exists:academic_levels,id'],
-            'teacher_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'pengajar')],
+            'teacher_id' => ['nullable', 'integer', Rule::exists('users', 'id')],
+            'teacher_ids' => ['nullable', 'array'],
+            'teacher_ids.*' => ['integer', Rule::exists('users', 'id')],
         ]);
 
-        $teachingGroup->update($data);
+        $teacherIds = $this->resolveTeacherIds($data);
+        if ($teacherIds === []) {
+            return back()->withErrors(['teacher_ids' => 'Pilih minimal 1 pengajar untuk kelompok ini.']);
+        }
 
-        return back()->with('success', 'Kelompok pengajar berhasil diperbarui.');
+        $payload = [
+            'name' => $data['name'],
+            'academic_group_id' => $data['academic_group_id'] ?? null,
+            'teacher_id' => $teacherIds[0],
+        ];
+        if (array_key_exists('academic_level_id', $data)) {
+            $payload['academic_level_id'] = $data['academic_level_id'];
+        }
+
+        $teachingGroup->update($payload);
+        $teachingGroup->teachers()->sync($teacherIds);
+
+        return back()->with('success', 'Kelompok berhasil diperbarui.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<int, int>
+     */
+    private function resolveTeacherIds(array $data): array
+    {
+        $ids = [];
+        if (isset($data['teacher_ids']) && is_array($data['teacher_ids'])) {
+            foreach ($data['teacher_ids'] as $id) {
+                $ids[] = (int) $id;
+            }
+        } elseif (! empty($data['teacher_id'])) {
+            $ids[] = (int) $data['teacher_id'];
+        }
+
+        return array_values(array_unique(array_filter($ids)));
     }
 
     public function destroyTeachingGroup(TeachingGroup $teachingGroup): RedirectResponse
@@ -184,6 +338,10 @@ class GroupController extends Controller
             'code' => ['nullable', 'string', 'max:30'],
             'leader_id' => ['nullable', 'integer', 'exists:users,id'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
+            'promotion_requirements' => ['nullable', 'array'],
+            'promotion_requirements.*.key' => ['required', 'string', 'max:80'],
+            'promotion_requirements.*.label' => ['required', 'string', 'max:200'],
+            'promotion_requirements.*.role' => ['required', 'in:admin,leader'],
         ]);
 
         AcademicGroup::query()->create($data);
@@ -199,6 +357,10 @@ class GroupController extends Controller
             'code' => ['nullable', 'string', 'max:30'],
             'leader_id' => ['nullable', 'integer', 'exists:users,id'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
+            'promotion_requirements' => ['nullable', 'array'],
+            'promotion_requirements.*.key' => ['required', 'string', 'max:80'],
+            'promotion_requirements.*.label' => ['required', 'string', 'max:200'],
+            'promotion_requirements.*.role' => ['required', 'in:admin,leader'],
         ]);
 
         $academicGroup->update($data);

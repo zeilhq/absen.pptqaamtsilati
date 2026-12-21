@@ -16,8 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $code
  * @property int|null $leader_id
  * @property int $sort_order
+ * @property array<int, array{key: string, label: string, role: string}>|null $promotion_requirements
  */
-#[Fillable(['name', 'description', 'code', 'leader_id', 'sort_order'])]
+#[Fillable(['name', 'description', 'code', 'leader_id', 'sort_order', 'promotion_requirements'])]
 class AcademicGroup extends Model
 {
     use HasFactory;
@@ -26,6 +27,7 @@ class AcademicGroup extends Model
     {
         return [
             'sort_order' => 'integer',
+            'promotion_requirements' => 'array',
         ];
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Models\AcademicGroup;
+use App\Models\AcademicGroupTeacher;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Student;
@@ -88,14 +89,22 @@ class TeacherController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
-        unset($data['photo']);
+        $academicGroupId = $data['academic_group_id'] ?? null;
+        unset($data['photo'], $data['academic_group_id']);
         $data['wa_number'] = WaNumber::normalize($data['wa_number'] ?? null);
 
         if ($photoPath = $this->storePhoto($request)) {
             $data['photo_path'] = $photoPath;
         }
 
-        User::query()->create($data);
+        $user = User::query()->create($data);
+
+        if ($academicGroupId && in_array($user->role, [UserRole::Pengajar, UserRole::Akademik], true)) {
+            AcademicGroupTeacher::query()->firstOrCreate([
+                'academic_group_id' => (int) $academicGroupId,
+                'teacher_id' => $user->id,
+            ]);
+        }
 
         return back()->with('success', 'Akun berhasil ditambahkan.');
     }
@@ -105,7 +114,7 @@ class TeacherController extends Controller
         abort_unless(in_array($teacher->role, $this->managedRoles(), true), 404);
 
         $data = $this->validated($request, $teacher->id);
-        unset($data['photo'], $data['password']);
+        unset($data['photo'], $data['password'], $data['academic_group_id']);
         $data['wa_number'] = WaNumber::normalize($data['wa_number'] ?? null);
 
         if (filled($request->input('password'))) {
@@ -189,6 +198,7 @@ class TeacherController extends Controller
             'position' => ['nullable', 'string', 'max:120'],
             'division' => ['nullable', 'string', 'max:120'],
             'address' => ['nullable', 'string', 'max:500'],
+            'academic_group_id' => ['nullable', 'integer', 'exists:academic_groups,id'],
             'is_active' => ['sometimes', 'boolean'],
             'photo' => ['nullable', 'image', 'max:2048'],
             'password' => [$ignoreId === null ? 'required' : 'nullable', 'string', Password::min(8)],

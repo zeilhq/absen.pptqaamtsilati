@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Enums\ApprovalStatus;
 use App\Models\AcademicGroup;
+use App\Models\KbmHoliday;
+use App\Models\KbmSchedule;
 use App\Models\StudentAttendance;
 use App\Models\StudentPromotion;
 use App\Models\StudentTest;
@@ -72,7 +74,48 @@ final class RecapReportBuilder
         $studentSummary = $type === 'pengajar' ? null : $this->summarize($studentQuery, 'student_attendances.status');
         $teacherSummary = in_array($type, ['pengajar', 'alfa'], true) ? $this->summarize($teacherQuery, 'status') : null;
 
-        $summary = $type === 'pengajar' ? $teacherSummary : $studentSummary;
+        $holidayRows = KbmHoliday::query()
+            ->with(['academicGroup:id,name', 'schedule'])
+            ->whereBetween('holiday_date', [$startDate, $endDate])
+            ->when($attendanceAcademicId, fn (Builder $q) => $q->where('academic_group_id', (int) $attendanceAcademicId))
+            ->orderBy('holiday_date')
+            ->orderBy('id')
+            ->get();
+
+        $academicSchedulesByGroup = KbmSchedule::query()
+            ->whereIn('academic_group_id', $holidayRows->pluck('academic_group_id')->filter()->unique()->all() ?: [0])
+            ->orderBy('start_time')
+            ->get()
+            ->groupBy('academic_group_id')
+            ->map(fn ($rows) => $rows->groupBy(fn (KbmSchedule $s): string => substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5))->keys()->values()->all());
+
+        $holidays = $holidayRows->map(function (KbmHoliday $h) use ($academicSchedulesByGroup): array {
+            $timeKey = $h->schedule ? substr($h->schedule->start_time, 0, 5).'-'.substr($h->schedule->end_time, 0, 5) : null;
+            $slots = $academicSchedulesByGroup->get($h->academic_group_id, []);
+            $idx = $timeKey !== null ? array_search($timeKey, $slots, true) : false;
+            $kbmLabel = $idx !== false ? 'KBM '.($idx + 1) : 'KBM';
+            $timeRange = $h->schedule?->timeRange();
+
+            return [
+                'date' => $h->holiday_date?->toDateString(),
+                'academic' => $h->academicGroup?->name ?? 'Umum',
+                'kbm_label' => $kbmLabel,
+                'time' => $timeRange,
+                'reason' => $h->reason,
+                'text' => $kbmLabel.($timeRange ? " ({$timeRange} WIB)" : '').' libur karena '.$h->reason,
+            ];
+        })->values()->all();
+
+        $holidayDays = $holidayRows
+            ->pluck('holiday_date')
+            ->map(fn ($d) => (string) $d?->toDateString())
+            ->filter()
+            ->unique()
+            ->count();
+
+        $summary = ($type === 'pengajar' ? $teacherSummary : $studentSummary) + [
+            'libur' => $holidayDays,
+        ];
 
         $rows = match ($type) {
             'kelompok' => $this->groupRows(
@@ -106,7 +149,27 @@ final class RecapReportBuilder
                     'status' => $a->status->value,
                     'notes' => $a->notes,
                     'setoran' => $a->setoran,
-                ])->all()
+                ])
+                ->concat(
+                    KbmHoliday::query()
+                        ->with('academicGroup:id,name')
+                        ->whereBetween('holiday_date', [$startDate, $endDate])
+                        ->when($attendanceAcademicId, fn (Builder $q) => $q->where('academic_group_id', (int) $attendanceAcademicId))
+                        ->orderByDesc('holiday_date')
+                        ->limit(50)
+                        ->get()
+                        ->map(fn (KbmHoliday $h): array => [
+                            'date' => $h->holiday_date?->toDateString(),
+                            'student' => 'Semua Santri / Pengajar',
+                            'group' => $h->academicGroup?->name ?? 'Umum',
+                            'status' => 'libur',
+                            'notes' => 'KBM libur karena '.$h->reason,
+                            'setoran' => null,
+                        ]),
+                )
+                ->sortByDesc('date')
+                ->values()
+                ->all()
             : [];
 
         $tests = ! empty($filters['include_tests'])
@@ -163,6 +226,7 @@ final class RecapReportBuilder
                 ],
             ],
             'summary' => $summary,
+            'holidays' => $holidays,
             'rows' => $rows,
             'alfa_students' => $alfaStudents,
             'alfa_teachers' => $alfaTeachers,

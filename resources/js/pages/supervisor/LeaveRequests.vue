@@ -1,7 +1,15 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { reactive, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
-import { AlertCircle, CalendarDays, Check, Loader2, MessageSquareText, UserRound, X } from 'lucide-vue-next';
+import {
+    AlertCircle,
+    CalendarDays,
+    Check,
+    Loader2,
+    MessageSquareText,
+    UserRound,
+    X,
+} from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import StatusChip from '@/components/StatusChip.vue';
 import WaBadge from '@/components/WaBadge.vue';
@@ -80,7 +88,11 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                 delete notes[request.id];
             },
             onError: (bag: Record<string, string>) => {
-                errors[request.id] = bag.notes ?? bag.decision ?? Object.values(bag)[0] ?? 'Gagal memproses pengajuan.';
+                errors[request.id] =
+                    bag.notes ??
+                    bag.decision ??
+                    Object.values(bag)[0] ??
+                    'Gagal memproses pengajuan.';
             },
             onFinish: () => {
                 processingId.value = null;
@@ -91,7 +103,10 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
 </script>
 
 <template>
-    <AppShell title="ACC Izin Pengajar" subtitle="Tinjau pengajuan izin dari Akademik, lalu setujui atau tolak dengan catatan.">
+    <AppShell
+        title="ACC Izin Pengajar"
+        subtitle="Tinjau pengajuan izin dari Akademik, lalu setujui atau tolak dengan catatan."
+    >
         <template #actions>
             <div class="seg" role="tablist" aria-label="Filter status pengajuan">
                 <button
@@ -105,23 +120,34 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                     @click="setFilter(tab.value)"
                 >
                     {{ tab.label }}
-                    <span class="mono rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{{ tab.count }}</span>
+                    <span
+                        class="mono rounded-full bg-[color:var(--surface-2)] px-1.5 py-0.5 text-[10px] font-bold text-ink"
+                        >{{ tab.count }}</span
+                    >
                 </button>
             </div>
         </template>
 
-        <div class="mb-4 flex items-start gap-2 rounded-2xl border border-line bg-surface px-4 py-3 text-xs leading-relaxed text-slate-500">
-            <MessageSquareText class="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+        <div
+            class="mb-4 flex items-start gap-2 rounded-2xl border border-line bg-surface px-4 py-3 text-xs leading-relaxed text-muted"
+        >
+            <MessageSquareText class="mt-0.5 h-4 w-4 shrink-0 text-muted" />
             <p>
-                Persetujuan (<strong>ACC</strong>) menghitung izin sebagai kehadiran resmi pada rekap. Penolakan <strong>wajib</strong> disertai catatan alasan.
-                Keputusan dikirim ke Telegram Admin, dan status pengajuan diperbarui untuk Akademik.
+                Persetujuan (<strong>ACC</strong>) menghitung izin sebagai kehadiran resmi pada
+                rekap. Penolakan <strong>wajib</strong> disertai catatan alasan. Keputusan dikirim
+                ke Telegram Admin, dan status pengajuan diperbarui untuk Akademik.
             </p>
         </div>
 
-        <div v-if="requests.length === 0" class="card flex flex-col items-center px-4 py-14 text-center">
-            <CalendarDays class="h-10 w-10 text-slate-300" />
-            <p class="mt-2 text-sm font-semibold text-slate-600">Tidak ada pengajuan pada filter ini</p>
-            <p class="mt-1 text-xs text-slate-400">Pengajuan izin baru dari Akademik akan muncul di sini.</p>
+        <div
+            v-if="requests.length === 0"
+            class="card flex flex-col items-center px-4 py-14 text-center"
+        >
+            <CalendarDays class="h-10 w-10 text-muted" />
+            <p class="mt-2 text-sm font-semibold text-ink">Tidak ada pengajuan pada filter ini</p>
+            <p class="mt-1 text-xs text-muted">
+                Pengajuan izin baru dari Akademik akan muncul di sini.
+            </p>
         </div>
 
         <div v-else v-stagger class="space-y-3">
@@ -134,29 +160,47 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <div class="min-w-0">
                         <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="font-display text-base font-bold text-ink">{{ request.teacher ?? '-' }}</h2>
+                            <h2 class="font-display text-base font-bold text-ink">
+                                {{ request.teacher ?? '-' }}
+                            </h2>
                             <StatusChip status="izin" />
-                            <span class="chip" :class="approvalChip(request.approval_status)">{{ request.approval_label }}</span>
+                            <span class="chip" :class="approvalChip(request.approval_status)">{{
+                                request.approval_label
+                            }}</span>
                             <WaBadge :wa="request.wa" />
                         </div>
-                        <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                            <span class="inline-flex items-center gap-1"><CalendarDays class="h-3.5 w-3.5" /> {{ formatDate(request.date) }}<span v-if="request.time"> • {{ request.time }} WIB</span></span>
-                            <span class="inline-flex items-center gap-1"><UserRound class="h-3.5 w-3.5" /> {{ request.academic_groups }}</span>
+                        <p
+                            class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
+                        >
+                            <span class="inline-flex items-center gap-1"
+                                ><CalendarDays class="h-3.5 w-3.5" /> {{ formatDate(request.date)
+                                }}<span v-if="request.time"> • {{ request.time }} WIB</span></span
+                            >
+                            <span class="inline-flex items-center gap-1"
+                                ><UserRound class="h-3.5 w-3.5" />
+                                {{ request.academic_groups }}</span
+                            >
                         </p>
                     </div>
-                    <p class="text-[11px] text-slate-400">
-                        Diajukan {{ formatDateTime(request.created_at) }}<span v-if="request.inputter"> oleh {{ request.inputter }}</span>
+                    <p class="text-[11px] text-muted">
+                        Diajukan {{ formatDateTime(request.created_at)
+                        }}<span v-if="request.inputter"> oleh {{ request.inputter }}</span>
                     </p>
                 </div>
 
-                <div class="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5">
-                    <p class="text-[11px] font-bold tracking-wide text-slate-500 uppercase">Alasan izin</p>
-                    <p class="mt-1 text-sm leading-relaxed text-slate-700">{{ request.reason }}</p>
+                <div class="mt-3 rounded-xl bg-[color:var(--surface-2)] px-3.5 py-2.5">
+                    <p class="text-[11px] font-bold tracking-wide text-muted uppercase">
+                        Alasan izin
+                    </p>
+                    <p class="mt-1 text-sm leading-relaxed text-ink">{{ request.reason }}</p>
                 </div>
 
                 <template v-if="request.approval_status === 'pending'">
                     <div class="mt-3">
-                        <label class="label" :for="`note-${request.id}`">Catatan Supervisor <span class="normal-case text-slate-400">(wajib bila menolak)</span></label>
+                        <label class="label" :for="`note-${request.id}`"
+                            >Catatan Supervisor
+                            <span class="normal-case text-muted">(wajib bila menolak)</span></label
+                        >
                         <textarea
                             :id="`note-${request.id}`"
                             v-model="notes[request.id]"
@@ -167,7 +211,10 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                             maxlength="500"
                             :disabled="processingId === request.id"
                         />
-                        <p v-if="errors[request.id]" class="anim-rise mt-1.5 flex items-center gap-1 text-xs font-semibold text-alfa">
+                        <p
+                            v-if="errors[request.id]"
+                            class="anim-rise mt-1.5 flex items-center gap-1 text-xs font-semibold text-alfa"
+                        >
                             <AlertCircle class="h-3.5 w-3.5" /> {{ errors[request.id] }}
                         </p>
                     </div>
@@ -196,12 +243,19 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                     </div>
                 </template>
 
-                <div v-else class="mt-3 flex flex-wrap items-start justify-between gap-2 border-t border-line pt-3 text-xs">
+                <div
+                    v-else
+                    class="mt-3 flex flex-wrap items-start justify-between gap-2 border-t border-line pt-3 text-xs"
+                >
                     <div class="space-y-1">
-                        <p class="text-slate-500">
-                            Diputuskan oleh <strong class="text-slate-700">{{ request.approver ?? '-' }}</strong>
+                        <p class="text-muted">
+                            Diputuskan oleh
+                            <strong class="text-ink">{{ request.approver ?? '-' }}</strong>
                         </p>
-                        <p v-if="request.approval_notes" class="rounded-lg bg-slate-50 px-3 py-2 leading-relaxed text-slate-600">
+                        <p
+                            v-if="request.approval_notes"
+                            class="rounded-lg bg-[color:var(--surface-2)] px-3 py-2 leading-relaxed text-ink"
+                        >
                             <span class="font-semibold">Catatan:</span> {{ request.approval_notes }}
                         </p>
                     </div>

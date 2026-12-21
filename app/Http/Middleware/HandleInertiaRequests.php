@@ -2,9 +2,18 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\ApprovalStatus;
+use App\Enums\UserRole;
 use App\Models\AcademicGroup;
+use App\Models\KbmHoliday;
+use App\Models\KbmSchedule;
+use App\Models\StudentAttendance;
+use App\Models\SupervisorNote;
+use App\Models\TeacherAttendance;
+use App\Models\TeacherSubstitution;
 use App\Support\Period;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -66,6 +75,214 @@ class HandleInertiaRequests extends Middleware
                 'telegram' => (bool) config('services.telegram.enabled'),
                 'ai' => (bool) config('services.ai.enabled'),
             ],
+            'notifications' => fn () => $this->notificationsFor($user),
+            'hasActiveSubstitution' => fn () => $user && $user->role === UserRole::Supervisor
+                ? TeacherSubstitution::query()
+                    ->whereDate('substitution_date', now()->toDateString())
+                    ->where('substitute_teacher_id', $user->id)
+                    ->exists()
+                : false,
+            'todayKbmSchedules' => fn () => $user ? $this->todayKbmSchedules() : [],
         ];
+    }
+
+    /**
+     * @return array<int, array{academic: string, label: string, start: string, end: string, is_holiday: bool, holiday_reason: string|null}>
+     */
+    private function todayKbmSchedules(): array
+    {
+        $today = now();
+        $todayDate = $today->toDateString();
+        $dayOfWeek = $today->dayOfWeekIso;
+
+        $schedules = KbmSchedule::query()
+            ->with('academicGroup:id,name')
+            ->whereNotNull('academic_group_id')
+            ->where('day_of_week', $dayOfWeek)
+            ->orderBy('start_time')
+            ->get();
+
+        if ($schedules->isEmpty()) {
+            return [];
+        }
+
+        $holidays = KbmHoliday::query()
+            ->with('schedule:id,academic_group_id,start_time,end_time')
+            ->whereDate('holiday_date', $todayDate)
+            ->get();
+
+        $holidaysById = $holidays->keyBy('kbm_schedule_id');
+        $holidaysBySlot = $holidays
+            ->filter(fn (KbmHoliday $h): bool => $h->schedule !== null)
+            ->keyBy(fn (KbmHoliday $h): string => ($h->schedule->academic_group_id ?? $h->academic_group_id ?? '0')
+                .'|'.substr($h->schedule->start_time, 0, 5)
+                .'-'.substr($h->schedule->end_time, 0, 5));
+
+        $result = [];
+        foreach ($schedules->groupBy('academic_group_id') as $groupSchedules) {
+            $slots = $groupSchedules->groupBy(
+                fn (KbmSchedule $s): string => substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5),
+            )->sortKeys();
+
+            $idx = 0;
+            foreach ($slots as $slotRows) {
+                $idx++;
+                /** @var KbmSchedule $first */
+                $first = $slotRows->first();
+                $slotKey = ($first->academic_group_id ?? '0')
+                    .'|'.substr($first->start_time, 0, 5)
+                    .'-'.substr($first->end_time, 0, 5);
+                $holiday = $holidaysById->get($first->id) ?? $holidaysBySlot->get($slotKey);
+
+                $result[] = [
+                    'academic' => $first->academicGroup?->name ?? 'Akademik',
+                    'label' => 'KBM '.$idx,
+                    'start' => substr($first->start_time, 0, 5),
+                    'end' => substr($first->end_time, 0, 5),
+                    'is_holiday' => $holiday !== null,
+                    'holiday_reason' => $holiday?->reason,
+                ];
+            }
+        }
+
+        usort($result, fn (array $a, array $b): int => strcmp($a['start'], $b['start']));
+
+        return $result;
+    }
+
+    /**
+     * @return array<int, array{key: string, title: string, description: string, count: int, href: string, tone: string}>
+     */
+    private function notificationsFor($user): array
+    {
+        if (! $user || ! in_array($user->role->value, ['admin', 'supervisor', 'akademik', 'pengajar'], true)) {
+            return [];
+        }
+
+        $role = $user->role->value;
+        $items = [];
+
+        if ($role === 'pengajar') {
+            $todaySubs = TeacherSubstitution::query()
+                ->with(['originalTeacher:id,name', 'teachingGroup:id,name'])
+                ->whereDate('substitution_date', now()->toDateString())
+                ->where('substitute_teacher_id', $user->id)
+                ->get();
+
+            if ($todaySubs->isNotEmpty()) {
+                $names = $todaySubs->pluck('originalTeacher.name')->filter()->unique()->implode(', ');
+                $items[] = [
+                    'key' => 'today_substitutions',
+                    'title' => 'Tugas Pengajar Pengganti Hari Ini',
+                    'description' => 'Menggantikan '.$names.' di Absensi Santri.',
+                    'count' => $todaySubs->count(),
+                    'href' => '/pengajar/student-attendance',
+                    'tone' => 'izin',
+                ];
+            }
+        } else {
+            $pendingLeaves = TeacherAttendance::query()
+                ->where('approval_status', ApprovalStatus::Pending)
+                ->count();
+
+            if ($pendingLeaves > 0) {
+                $items[] = [
+                    'key' => 'pending_leaves',
+                    'title' => 'Izin Pengajar Menunggu ACC',
+                    'description' => "{$pendingLeaves} pengajuan izin perlu keputusan.",
+                    'count' => $pendingLeaves,
+                    'href' => match ($role) {
+                        'supervisor' => '/supervisor/leave-requests',
+                        'akademik' => '/akademik/leave-requests',
+                        default => '/admin/attendance/pengajar',
+                    },
+                    'tone' => 'izin',
+                ];
+            }
+        }
+
+        $monthStart = now()->startOfMonth()->toDateString();
+        $monthEnd = now()->endOfMonth()->toDateString();
+        $alfaStudentsQuery = StudentAttendance::query()
+            ->where('status', 'alfa')
+            ->whereBetween('attendance_date', [$monthStart, $monthEnd]);
+
+        if ($role === 'pengajar') {
+            $teacherGroupIds = $user->teachingGroups()->pluck('teaching_groups.id')->all();
+            $alfaStudentsQuery->whereIn('teaching_group_id', $teacherGroupIds ?: [0]);
+        }
+
+        $alfaStudents = $alfaStudentsQuery
+            ->select('student_id')
+            ->groupBy('student_id')
+            ->havingRaw('count(*) >= 3')
+            ->get()
+            ->count();
+
+        if ($alfaStudents > 0) {
+            $items[] = [
+                'key' => 'alfa_students',
+                'title' => 'Santri Sering Alfa (min. 3×)',
+                'description' => "{$alfaStudents} santri perlu pemantauan bulan ini.",
+                'count' => $alfaStudents,
+                'href' => match ($role) {
+                    'supervisor' => '/supervisor/monitoring',
+                    'akademik' => '/akademik/reports',
+                    'pengajar' => '/pengajar/reports',
+                    default => '/admin/students',
+                },
+                'tone' => 'alfa',
+            ];
+        }
+
+        $todayHolidays = KbmHoliday::query()
+            ->with('academicGroup:id,name')
+            ->whereDate('holiday_date', now()->toDateString())
+            ->get();
+
+        if ($todayHolidays->isNotEmpty()) {
+            $reasons = $todayHolidays->pluck('reason')->filter()->unique()->implode(', ');
+            $academics = $todayHolidays->pluck('academicGroup.name')->filter()->unique()->implode(', ');
+            $items[] = [
+                'key' => 'today_holidays',
+                'title' => 'KBM Libur Hari Ini',
+                'description' => 'KBM libur karena '.$reasons.($academics !== '' ? " ({$academics})" : ''),
+                'count' => $todayHolidays->count(),
+                'href' => match ($role) {
+                    'supervisor' => '/supervisor/holidays',
+                    'akademik' => '/akademik/student-attendance',
+                    'pengajar' => '/pengajar/student-attendance',
+                    default => '/admin/attendance?tab=libur',
+                },
+                'tone' => 'izin',
+            ];
+        }
+
+        $recentNotes = SupervisorNote::query()
+            ->with('author:id,name')
+            ->whereDate('note_date', '>=', now()->subDays(7)->toDateString())
+            ->orderByDesc('note_date')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get();
+
+        foreach ($recentNotes as $note) {
+            $items[] = [
+                'key' => 'supervisor_note_'.$note->id,
+                'title' => $note->title ?: 'Catatan Koordinasi',
+                'description' => Str::limit($note->content, 80),
+                'count' => 1,
+                'href' => $user->role->value === 'supervisor' ? '/supervisor/monitoring' : null,
+                'tone' => 'neutral',
+                'modal' => [
+                    'title' => $note->title ?: 'Catatan Koordinasi',
+                    'author' => $note->author?->name ?? 'Supervisor',
+                    'date' => $note->note_date?->locale('id')->translatedFormat('l, j F Y') ?? '',
+                    'content' => $note->content,
+                ],
+            ];
+        }
+
+        return $items;
     }
 }

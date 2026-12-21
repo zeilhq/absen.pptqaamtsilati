@@ -73,6 +73,30 @@
         </tr>
     </table>
 
+    @if (! empty($holidays ?? []))
+        <div class="section-title">Keterangan Libur KBM ({{ $summary['libur'] ?? count($holidays) }} hari)</div>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Tanggal</th>
+                    <th>Akademik</th>
+                    <th>Sesi</th>
+                    <th>Keterangan</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($holidays as $h)
+                    <tr>
+                        <td>{{ $h['date'] }}</td>
+                        <td>{{ $h['academic'] }}</td>
+                        <td>{{ $h['kbm_label'] }} @if($h['time']) ({{ $h['time'] }} WIB) @endif</td>
+                        <td>{{ $h['text'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
     @if ($meta['type'] === 'alfa')
         <div class="section-title">Santri Sering Alfa (minimal 3x)</div>
         @if (count($alfa_students) === 0)

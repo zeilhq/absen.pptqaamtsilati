@@ -1,7 +1,17 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
-import { AlertCircle, CalendarDays, CalendarOff, Clock, Info, Loader2, MessageCircle, Send, UserRound } from 'lucide-vue-next';
+import {
+    AlertCircle,
+    CalendarDays,
+    CalendarOff,
+    Clock,
+    Info,
+    Loader2,
+    MessageCircle,
+    Send,
+    UserRound,
+} from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import StatusChip from '@/components/StatusChip.vue';
 import WaBadge from '@/components/WaBadge.vue';
@@ -55,7 +65,12 @@ const form = reactive({
 
 const busy = ref(false);
 const error = ref('');
-const fieldErrors = reactive<{ teacher_id: string; kbm_schedule_id: string; attendance_date: string; reason: string }>({
+const fieldErrors = reactive<{
+    teacher_id: string;
+    kbm_schedule_id: string;
+    attendance_date: string;
+    reason: string;
+}>({
     teacher_id: '',
     kbm_schedule_id: '',
     attendance_date: '',
@@ -72,7 +87,9 @@ const selectedDayLabel = computed(() => {
     return Number.isNaN(date.getTime()) ? '' : DAY_LABELS[date.getDay()];
 });
 
-const allSchedulesForTeacher = computed<ScheduleOption[]>(() => props.schedulesByTeacher[String(form.teacher_id)] ?? []);
+const allSchedulesForTeacher = computed<ScheduleOption[]>(
+    () => props.schedulesByTeacher[String(form.teacher_id)] ?? [],
+);
 
 const daySchedules = computed(() => {
     if (!form.teacher_id) {
@@ -82,7 +99,9 @@ const daySchedules = computed(() => {
     return allSchedulesForTeacher.value.filter((option) => option.day === selectedDayLabel.value);
 });
 
-const selectedTeacher = computed(() => props.teachers.find((t) => String(t.id) === String(form.teacher_id)) ?? null);
+const selectedTeacher = computed(
+    () => props.teachers.find((t) => String(t.id) === String(form.teacher_id)) ?? null,
+);
 
 watch(
     () => form.teacher_id,
@@ -149,7 +168,13 @@ function submit() {
                 fieldErrors.kbm_schedule_id = errors.kbm_schedule_id ?? '';
                 fieldErrors.attendance_date = errors.attendance_date ?? '';
                 fieldErrors.reason = errors.reason ?? '';
-                error.value = errors.reason ?? errors.kbm_schedule_id ?? errors.teacher_id ?? errors.attendance_date ?? Object.values(errors)[0] ?? 'Gagal mengirim pengajuan izin.';
+                error.value =
+                    errors.reason ??
+                    errors.kbm_schedule_id ??
+                    errors.teacher_id ??
+                    errors.attendance_date ??
+                    Object.values(errors)[0] ??
+                    'Gagal mengirim pengajuan izin.';
                 if (fieldErrors.reason) {
                     shakeReason.value = false;
                     window.setTimeout(() => (shakeReason.value = true), 0);
@@ -165,10 +190,14 @@ function submit() {
 </script>
 
 <template>
-    <AppShell title="Input Izin Pengajar" subtitle="Ajukan izin untuk pengajar di kelompok akademik Anda (termasuk diri sendiri).">
+    <AppShell
+        title="Input Izin Pengajar"
+        subtitle="Ajukan izin untuk pengajar di kelompok akademik Anda (termasuk diri sendiri)."
+    >
         <template #actions>
             <span class="chip" :class="waEnabled ? 'chip-ok' : 'chip-neutral'">
-                <MessageCircle class="h-3.5 w-3.5" /> {{ waEnabled ? 'WA ke Supervisor aktif' : 'WA nonaktif' }}
+                <MessageCircle class="h-3.5 w-3.5" />
+                {{ waEnabled ? 'WA ke Supervisor aktif' : 'WA nonaktif' }}
             </span>
         </template>
 
@@ -176,29 +205,63 @@ function submit() {
             <!-- Form -->
             <form class="card card-pad h-fit space-y-3.5" @submit.prevent="submit">
                 <div>
-                    <h2 class="section-title flex items-center gap-2"><CalendarOff class="h-4 w-4 text-amber-500" /> Form Pengajuan Izin</h2>
-                    <p class="mt-0.5 text-xs text-slate-500">Pengajuan berstatus <strong>Menunggu ACC</strong> hingga diputuskan Supervisor.</p>
+                    <h2 class="section-title flex items-center gap-2">
+                        <CalendarOff class="h-4 w-4 text-amber-500" /> Form Pengajuan Izin
+                    </h2>
+                    <p class="mt-0.5 text-xs text-muted">
+                        Pengajuan berstatus <strong>Menunggu ACC</strong> hingga diputuskan
+                        Supervisor.
+                    </p>
                 </div>
 
-                <div class="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-[11px] leading-relaxed text-sky-800">
+                <div
+                    class="flex items-start gap-2 rounded-xl border border-line bg-[color:var(--surface-2)] px-3 py-2.5 text-[11px] leading-relaxed text-ink"
+                >
                     <Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <p>Setelah terkirim, notifikasi WhatsApp dikirim ke Supervisor aktif dan kejadian dicatat ke Telegram Admin.</p>
+                    <p>
+                        Setelah terkirim, notifikasi WhatsApp dikirim ke Supervisor aktif dan
+                        kejadian dicatat ke Telegram Admin.
+                    </p>
                 </div>
 
-                <div v-if="error" class="anim-rise flex items-start gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                <div
+                    v-if="error"
+                    class="anim-rise flex items-start gap-1.5 rounded-xl bg-alfa-soft px-3 py-2 text-xs font-medium text-alfa-ink"
+                >
                     <AlertCircle class="mt-0.5 h-3.5 w-3.5 shrink-0" /> {{ error }}
                 </div>
 
                 <div>
                     <label class="label" for="leave-teacher">Pengajar</label>
-                    <select id="leave-teacher" v-model="form.teacher_id" class="select" :class="{ 'field-error': !!fieldErrors.teacher_id }" required>
+                    <select
+                        id="leave-teacher"
+                        v-model="form.teacher_id"
+                        class="select"
+                        :class="{ 'field-error': !!fieldErrors.teacher_id }"
+                        required
+                    >
                         <option value="" disabled>Pilih pengajar…</option>
-                        <option v-for="teacher in teachers" :key="teacher.id" :value="String(teacher.id)">
-                            {{ teacher.name }}{{ teacher.is_self ? ' (Saya sendiri)' : ` — ${teacher.role}` }}
+                        <option
+                            v-for="teacher in teachers"
+                            :key="teacher.id"
+                            :value="String(teacher.id)"
+                        >
+                            {{ teacher.name
+                            }}{{ teacher.is_self ? ' (Saya sendiri)' : ` — ${teacher.role}` }}
                         </option>
                     </select>
-                    <p v-if="selectedTeacher?.is_self" class="mt-1 text-[11px] font-medium text-amber-700">Anda mengajukan izin untuk diri sendiri.</p>
-                    <p v-if="fieldErrors.teacher_id" class="anim-rise mt-1 text-xs font-medium text-alfa">{{ fieldErrors.teacher_id }}</p>
+                    <p
+                        v-if="selectedTeacher?.is_self"
+                        class="mt-1 text-[11px] font-medium text-izin-ink"
+                    >
+                        Anda mengajukan izin untuk diri sendiri.
+                    </p>
+                    <p
+                        v-if="fieldErrors.teacher_id"
+                        class="anim-rise mt-1 text-xs font-medium text-alfa"
+                    >
+                        {{ fieldErrors.teacher_id }}
+                    </p>
                 </div>
 
                 <div>
@@ -211,11 +274,19 @@ function submit() {
                         :class="{ 'field-error': !!fieldErrors.attendance_date }"
                         required
                     />
-                    <p v-if="fieldErrors.attendance_date" class="anim-rise mt-1 text-xs font-medium text-alfa">{{ fieldErrors.attendance_date }}</p>
+                    <p
+                        v-if="fieldErrors.attendance_date"
+                        class="anim-rise mt-1 text-xs font-medium text-alfa"
+                    >
+                        {{ fieldErrors.attendance_date }}
+                    </p>
                 </div>
 
                 <div>
-                    <label class="label" for="leave-schedule">Sesi / Jam KBM <span class="normal-case text-slate-400">(opsional)</span></label>
+                    <label class="label" for="leave-schedule"
+                        >Sesi / Jam KBM
+                        <span class="normal-case text-muted">(opsional)</span></label
+                    >
                     <select
                         id="leave-schedule"
                         v-model="form.kbm_schedule_id"
@@ -224,19 +295,39 @@ function submit() {
                         :disabled="!form.teacher_id"
                     >
                         <option value="">— Izin harian (tanpa sesi tertentu) —</option>
-                        <option v-for="slot in daySchedules" :key="slot.id" :value="String(slot.id)">
+                        <option
+                            v-for="slot in daySchedules"
+                            :key="slot.id"
+                            :value="String(slot.id)"
+                        >
                             {{ slot.time }} WIB{{ slot.academic ? ' · ' + slot.academic : '' }}
                         </option>
                     </select>
-                    <p v-if="form.teacher_id && !selectedDayLabel" class="mt-1 text-[11px] text-slate-400">Pilih tanggal terlebih dahulu.</p>
-                    <p v-else-if="form.teacher_id && daySchedules.length === 0" class="mt-1 text-[11px] text-slate-400">
-                        Tidak ada jadwal KBM pada hari {{ selectedDayLabel }}; izin tetap dapat diajukan sebagai izin harian.
+                    <p
+                        v-if="form.teacher_id && !selectedDayLabel"
+                        class="mt-1 text-[11px] text-muted"
+                    >
+                        Pilih tanggal terlebih dahulu.
                     </p>
-                    <p v-if="fieldErrors.kbm_schedule_id" class="anim-rise mt-1 text-xs font-medium text-alfa">{{ fieldErrors.kbm_schedule_id }}</p>
+                    <p
+                        v-else-if="form.teacher_id && daySchedules.length === 0"
+                        class="mt-1 text-[11px] text-muted"
+                    >
+                        Tidak ada jadwal KBM pada hari {{ selectedDayLabel }}; izin tetap dapat
+                        diajukan sebagai izin harian.
+                    </p>
+                    <p
+                        v-if="fieldErrors.kbm_schedule_id"
+                        class="anim-rise mt-1 text-xs font-medium text-alfa"
+                    >
+                        {{ fieldErrors.kbm_schedule_id }}
+                    </p>
                 </div>
 
                 <div :class="{ 'anim-shake': shakeReason }">
-                    <label class="label" for="leave-reason">Alasan Izin <span class="text-alfa">*</span></label>
+                    <label class="label" for="leave-reason"
+                        >Alasan Izin <span class="text-alfa">*</span></label
+                    >
                     <textarea
                         id="leave-reason"
                         v-model="form.reason"
@@ -247,7 +338,10 @@ function submit() {
                         required
                         placeholder="Contoh: Sakit dan surat dokter terlampir, atau keperluan keluarga mendesak…"
                     />
-                    <p v-if="fieldErrors.reason" class="anim-rise mt-1 flex items-center gap-1 text-xs font-semibold text-alfa">
+                    <p
+                        v-if="fieldErrors.reason"
+                        class="anim-rise mt-1 flex items-center gap-1 text-xs font-semibold text-alfa"
+                    >
                         <AlertCircle class="h-3.5 w-3.5" /> {{ fieldErrors.reason }}
                     </p>
                 </div>
@@ -258,11 +352,22 @@ function submit() {
                         class="btn btn-outline pair-item"
                         style="--pair-index: 0"
                         :disabled="busy"
-                        @click="(form.teacher_id = ''), (form.kbm_schedule_id = ''), (form.reason = ''), (form.attendance_date = todayString()), clearErrors()"
+                        @click="
+                            ((form.teacher_id = ''),
+                            (form.kbm_schedule_id = ''),
+                            (form.reason = ''),
+                            (form.attendance_date = todayString()),
+                            clearErrors())
+                        "
                     >
                         Reset
                     </button>
-                    <button type="submit" class="btn btn-primary pair-item" style="--pair-index: 1" :disabled="busy">
+                    <button
+                        type="submit"
+                        class="btn btn-primary pair-item"
+                        style="--pair-index: 1"
+                        :disabled="busy"
+                    >
                         <Loader2 v-if="busy" class="h-4 w-4 anim-spin" />
                         <Send v-else class="h-4 w-4" /> Kirim Pengajuan Izin
                     </button>
@@ -272,11 +377,16 @@ function submit() {
             <!-- History -->
             <section class="card overflow-hidden">
                 <div class="border-b border-line px-4 py-3 sm:px-5">
-                    <h2 class="section-title flex items-center gap-2"><Clock class="h-4 w-4 text-slate-400" /> Riwayat Pengajuan Saya</h2>
-                    <p class="mt-0.5 text-xs text-slate-500">{{ history.length }} pengajuan terakhir beserta status ACC Supervisor dan notifikasi WA.</p>
+                    <h2 class="section-title flex items-center gap-2">
+                        <Clock class="h-4 w-4 text-muted" /> Riwayat Pengajuan Saya
+                    </h2>
+                    <p class="mt-0.5 text-xs text-muted">
+                        {{ history.length }} pengajuan terakhir beserta status ACC Supervisor dan
+                        notifikasi WA.
+                    </p>
                 </div>
 
-                <div v-if="history.length === 0" class="px-4 py-12 text-center text-xs text-slate-400">
+                <div v-if="history.length === 0" class="px-4 py-12 text-center text-xs text-muted">
                     Belum ada pengajuan izin pengajar dari akun Anda.
                 </div>
 
@@ -285,25 +395,58 @@ function submit() {
                         <div class="flex flex-wrap items-start justify-between gap-2">
                             <div class="min-w-0">
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <p class="font-display text-sm font-bold text-ink">{{ row.teacher ?? '-' }}</p>
-                                    <span v-if="row.is_self" class="chip chip-warn !py-0.5 !text-[10px]">Diri sendiri</span>
-                                    <span class="chip !py-0.5 !text-[10px]" :class="approvalChip(row.approval_status)">{{ row.approval_label }}</span>
+                                    <p class="font-display text-sm font-bold text-ink">
+                                        {{ row.teacher ?? '-' }}
+                                    </p>
+                                    <span
+                                        v-if="row.is_self"
+                                        class="chip chip-warn !py-0.5 !text-[10px]"
+                                        >Diri sendiri</span
+                                    >
+                                    <span
+                                        class="chip !py-0.5 !text-[10px]"
+                                        :class="approvalChip(row.approval_status)"
+                                        >{{ row.approval_label }}</span
+                                    >
                                     <WaBadge :wa="row.wa" />
                                 </div>
-                                <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                                    <span class="inline-flex items-center gap-1"><CalendarDays class="h-3.5 w-3.5" /> {{ formatDate(row.date) }}</span>
-                                    <span v-if="row.time" class="inline-flex items-center gap-1"><Clock class="h-3.5 w-3.5" /> {{ row.time }} WIB</span>
-                                    <span class="inline-flex items-center gap-1"><UserRound class="h-3.5 w-3.5" /> Diajukan {{ formatDateTime(row.created_at) }}</span>
+                                <p
+                                    class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
+                                >
+                                    <span class="inline-flex items-center gap-1"
+                                        ><CalendarDays class="h-3.5 w-3.5" />
+                                        {{ formatDate(row.date) }}</span
+                                    >
+                                    <span v-if="row.time" class="inline-flex items-center gap-1"
+                                        ><Clock class="h-3.5 w-3.5" /> {{ row.time }} WIB</span
+                                    >
+                                    <span class="inline-flex items-center gap-1"
+                                        ><UserRound class="h-3.5 w-3.5" /> Diajukan
+                                        {{ formatDateTime(row.created_at) }}</span
+                                    >
                                 </p>
                             </div>
                             <StatusChip status="izin" label="Izin" />
                         </div>
 
-                        <p class="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">{{ row.reason }}</p>
+                        <p
+                            class="mt-2 rounded-xl bg-[color:var(--surface-2)] px-3 py-2 text-xs leading-relaxed text-ink"
+                        >
+                            {{ row.reason }}
+                        </p>
 
-                        <div v-if="row.approver || row.approval_notes" class="mt-2 text-[11px] leading-relaxed text-slate-500">
-                            <span v-if="row.approver">Diputuskan oleh <strong class="text-slate-700">{{ row.approver }}</strong>.</span>
-                            <span v-if="row.approval_notes" class="mt-1 block rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
+                        <div
+                            v-if="row.approver || row.approval_notes"
+                            class="mt-2 text-[11px] leading-relaxed text-muted"
+                        >
+                            <span v-if="row.approver"
+                                >Diputuskan oleh
+                                <strong class="text-ink">{{ row.approver }}</strong>.</span
+                            >
+                            <span
+                                v-if="row.approval_notes"
+                                class="mt-1 block rounded-lg bg-[color:var(--surface-2)] px-3 py-2 text-ink"
+                            >
                                 <strong>Catatan Supervisor:</strong> {{ row.approval_notes }}
                             </span>
                         </div>

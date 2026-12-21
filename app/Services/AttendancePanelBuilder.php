@@ -8,9 +8,11 @@ use App\Enums\DayOfWeek;
 use App\Enums\StudentStatus;
 use App\Enums\UserRole;
 use App\Models\AcademicGroup;
+use App\Models\KbmHoliday;
 use App\Models\KbmSchedule;
 use App\Models\StudentAttendance;
 use App\Models\TeacherAttendance;
+use App\Models\TeacherSubstitution;
 use App\Models\TeachingGroup;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -33,21 +35,31 @@ final class AttendancePanelBuilder
     {
         $academicId = $academicId ?: null;
 
+        $dateString = $this->resolveDate($request->query('date'));
+        $date = CarbonImmutable::parse($dateString);
+
         $groups = $this->studentRecorder
-            ->accessibleGroups($user, $academicId)
+            ->accessibleGroups($user, $academicId, $dateString)
             ->with(['teacher:id,name', 'academicGroup:id,name'])
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->sortByDesc(fn (TeachingGroup $g): int => (int) $g->teacher_id === $user->id ? 1 : 0)
+            ->values();
 
         $selectedGroupId = (int) $request->query('teaching_group_id');
         $group = $groups->firstWhere('id', $selectedGroupId) ?? $groups->first();
 
-        $dateString = $this->resolveDate($request->query('date'));
-        $date = CarbonImmutable::parse($dateString);
-
         $schedules = collect();
         if ($group && $group->teacher) {
             $schedules = $this->effective->forTeacherOnDate($group->teacher, $date, $group->academic_group_id);
+        } elseif ($group && $group->academic_group_id) {
+            $schedules = KbmSchedule::query()
+                ->with('academicGroup')
+                ->where('academic_group_id', $group->academic_group_id)
+                ->where('day_of_week', $date->dayOfWeekIso)
+                ->whereNull('teacher_id')
+                ->orderBy('start_time')
+                ->get();
         }
 
         $selectedScheduleId = (int) $request->query('kbm_schedule_id');
@@ -66,13 +78,73 @@ final class AttendancePanelBuilder
                 ->keyBy('student_id')
             : collect();
 
+        $holiday = null;
+        if ($schedule) {
+            $holiday = KbmHoliday::query()
+                ->whereDate('holiday_date', $dateString)
+                ->where(function ($query) use ($schedule): void {
+                    $query->where('kbm_schedule_id', $schedule->id)
+                        ->orWhereHas('schedule', function ($scheduleQuery) use ($schedule): void {
+                            $scheduleQuery
+                                ->where('academic_group_id', $schedule->academic_group_id)
+                                ->where('start_time', $schedule->start_time)
+                                ->where('end_time', $schedule->end_time);
+                        });
+                })
+                ->first();
+        }
+
+        $substitution = null;
+        if (
+            $group
+            && in_array($user->role, [UserRole::Pengajar, UserRole::Supervisor], true)
+            && (int) $group->teacher_id !== $user->id
+        ) {
+            $subRecord = $group->substitutions()
+                ->with(['originalTeacher:id,name', 'schedule:id,start_time,end_time'])
+                ->whereDate('substitution_date', $dateString)
+                ->where('substitute_teacher_id', $user->id)
+                ->where(function ($query) use ($schedule): void {
+                    $query->whereNull('kbm_schedule_id');
+                    if ($schedule) {
+                        $query->orWhere('kbm_schedule_id', $schedule->id);
+                    }
+                })
+                ->first();
+
+            if ($subRecord) {
+                $substitution = [
+                    'original_teacher' => $subRecord->originalTeacher?->name ?? $group->teacher?->name ?? '-',
+                    'reason' => $subRecord->reason,
+                    'time' => $subRecord->schedule?->timeRange(),
+                ];
+            }
+        }
+
+        $subsForDate = in_array($user->role, [UserRole::Pengajar, UserRole::Supervisor], true)
+            ? TeacherSubstitution::query()
+                ->whereDate('substitution_date', $dateString)
+                ->where('substitute_teacher_id', $user->id)
+                ->get()
+                ->keyBy('teaching_group_id')
+            : collect();
+
         $props = [
-            'groups' => $groups->map(fn (TeachingGroup $g): array => [
-                'id' => $g->id,
-                'name' => $g->name,
-                'teacher' => $g->teacher?->name,
-                'academic_group' => $g->academicGroup?->name,
-            ])->all(),
+            'groups' => $groups->map(function (TeachingGroup $g) use ($user, $subsForDate): array {
+                $sub = $subsForDate->get($g->id);
+                $isSubstitute = in_array($user->role, [UserRole::Pengajar, UserRole::Supervisor], true)
+                    && (int) $g->teacher_id !== $user->id
+                    && $sub !== null;
+
+                return [
+                    'id' => $g->id,
+                    'name' => $g->name,
+                    'teacher' => $g->teacher?->name,
+                    'academic_group' => $g->academicGroup?->name,
+                    'is_substitute' => $isSubstitute,
+                    'substitute_reason' => $sub?->reason,
+                ];
+            })->all(),
             'selectedGroupId' => $group?->id,
             'selectedGroup' => $group ? [
                 'id' => $group->id,
@@ -87,6 +159,11 @@ final class AttendancePanelBuilder
                 'label' => $s->timeRange().' WIB'.($s->academicGroup ? ' · '.$s->academicGroup->name : ''),
             ])->values()->all(),
             'selectedScheduleId' => $schedule?->id,
+            'holiday' => $holiday ? [
+                'reason' => $holiday->reason,
+                'label' => 'KBM libur karena '.$holiday->reason,
+            ] : null,
+            'substitution' => $substitution,
             'students' => $students->map(fn ($student): array => [
                 'id' => $student->id,
                 'nis' => $student->nis,
@@ -105,10 +182,8 @@ final class AttendancePanelBuilder
             'role' => $user->role->value,
         ];
 
-        if ($user->isAdmin()) {
-            $props['academics'] = AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])->all();
-            $props['selectedAcademicId'] = $academicId;
-        }
+        $props['academics'] = AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])->all();
+        $props['selectedAcademicId'] = $academicId;
 
         return $props;
     }
@@ -124,7 +199,7 @@ final class AttendancePanelBuilder
         $dateString = $this->resolveDate($request->query('date'));
         $date = CarbonImmutable::parse($dateString);
 
-        $allRows = $this->effective->forDate($date);
+        $allRows = $this->effective->forDate($date, $academicId);
         $teacherModels = new EloquentCollection(array_map(fn (array $row): User => $row['teacher'], $allRows));
         $teacherModels->loadMissing('academicGroups:id');
 
@@ -140,9 +215,15 @@ final class AttendancePanelBuilder
 
             return $inAcademic || $hasAcademicSchedule;
         })->map(function (array $row) use ($academicId): array {
-            $schedules = $academicId
-                ? $row['schedules']->filter(fn (KbmSchedule $s): bool => $s->academic_group_id === $academicId)->values()
-                : $row['schedules'];
+            if ($academicId) {
+                $schedules = $row['schedules']
+                    ->filter(fn (KbmSchedule $s): bool => $s->academic_group_id === $academicId)
+                    ->unique(fn (KbmSchedule $s): string => substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5))
+                    ->sortBy('start_time')
+                    ->values();
+            } else {
+                $schedules = $row['schedules'];
+            }
 
             return [
                 'teacher' => $row['teacher'],
@@ -165,23 +246,46 @@ final class AttendancePanelBuilder
             ->get();
 
         $recorded = $records->keyBy(fn (TeacherAttendance $a): string => $a->teacher_id.'|'.($a->kbm_schedule_id ?? 'none'));
+        $dateHolidays = KbmHoliday::query()
+            ->with('schedule:id,academic_group_id,start_time,end_time')
+            ->whereDate('holiday_date', $dateString)
+            ->get();
+
+        $holidaysById = $dateHolidays->keyBy('kbm_schedule_id');
+        $holidaysBySlot = $dateHolidays
+            ->filter(fn (KbmHoliday $h): bool => $h->schedule !== null)
+            ->keyBy(fn (KbmHoliday $h): string => ($h->schedule->academic_group_id ?? $h->academic_group_id ?? '0')
+                .'|'.substr($h->schedule->start_time, 0, 5)
+                .'-'.substr($h->schedule->end_time, 0, 5));
 
         $rows = $filteredRows->map(fn (array $row): array => [
             'teacher' => ['id' => $row['teacher']->id, 'name' => $row['teacher']->name],
-            'schedules' => $row['schedules']->map(fn (KbmSchedule $schedule): array => [
-                'id' => $schedule->id,
-                'day_of_week' => $schedule->day_of_week,
-                'time' => $schedule->timeRange(),
-                'academic' => $schedule->academicGroup?->name,
-                'record' => ($record = $recorded->get($row['teacher']->id.'|'.$schedule->id)) ? [
-                    'id' => $record->id,
-                    'status' => $record->status->value,
-                    'status_label' => $record->status->label(),
-                    'reason' => $record->reason,
-                    'approval_status' => $record->approval_status->value,
-                    'approval_label' => $record->approval_status->label(),
-                ] : null,
-            ])->values()->all(),
+            'schedules' => $row['schedules']->map(function (KbmSchedule $schedule) use ($recorded, $holidaysById, $holidaysBySlot, $row): array {
+                $record = $recorded->get($row['teacher']->id.'|'.$schedule->id);
+                $slotKey = ($schedule->academic_group_id ?? '0')
+                    .'|'.substr($schedule->start_time, 0, 5)
+                    .'-'.substr($schedule->end_time, 0, 5);
+                $holiday = $holidaysById->get($schedule->id) ?? $holidaysBySlot->get($slotKey);
+
+                return [
+                    'id' => $schedule->id,
+                    'day_of_week' => $schedule->day_of_week,
+                    'time' => $schedule->timeRange(),
+                    'academic' => $schedule->academicGroup?->name,
+                    'holiday' => $holiday ? [
+                        'reason' => $holiday->reason,
+                        'label' => 'KBM libur karena '.$holiday->reason,
+                    ] : null,
+                    'record' => $record ? [
+                        'id' => $record->id,
+                        'status' => $record->status->value,
+                        'status_label' => $record->status->label(),
+                        'reason' => $record->reason,
+                        'approval_status' => $record->approval_status->value,
+                        'approval_label' => $record->approval_status->label(),
+                    ] : null,
+                ];
+            })->values()->all(),
         ])->values()->all();
 
         $schedulesForForm = $filteredRows
@@ -209,7 +313,9 @@ final class AttendancePanelBuilder
             'teachers' => $teachersQuery->get(['id', 'name'])->all(),
             'records' => $records->map(fn (TeacherAttendance $a): array => [
                 'id' => $a->id,
+                'teacher_id' => $a->teacher_id,
                 'teacher' => $a->teacher?->name,
+                'kbm_schedule_id' => $a->kbm_schedule_id,
                 'time' => $a->schedule?->timeRange(),
                 'status' => $a->status->value,
                 'status_label' => $a->status->label(),
@@ -228,10 +334,8 @@ final class AttendancePanelBuilder
             'role' => $user->role->value,
         ];
 
-        if ($user->isAdmin()) {
-            $props['academics'] = AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])->all();
-            $props['selectedAcademicId'] = $academicId;
-        }
+        $props['academics'] = AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])->all();
+        $props['selectedAcademicId'] = $academicId;
 
         return $props;
     }

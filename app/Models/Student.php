@@ -9,24 +9,29 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
  * @property string $nis
  * @property string $name
+ * @property string|null $birth_place
+ * @property Carbon|null $birth_date
  * @property StudentStatus $status
  * @property string|null $photo_path
  * @property string|null $address
  * @property string|null $parent_name
  * @property string|null $guardian_phone
  * @property string|null $class_level
+ * @property string|null $dormitory
  * @property int|null $current_academic_group_id
  * @property int|null $current_level_id
  * @property string $promotion_status
  */
 #[Fillable([
-    'nis', 'name', 'status', 'photo_path', 'address', 'parent_name', 'guardian_phone',
-    'class_level', 'current_academic_group_id', 'current_level_id', 'promotion_status',
+    'nis', 'name', 'birth_place', 'birth_date', 'status', 'photo_path', 'address', 'parent_name',
+    'guardian_phone', 'class_level', 'dormitory', 'current_academic_group_id', 'current_level_id',
+    'promotion_status',
 ])]
 class Student extends Model
 {
@@ -36,6 +41,7 @@ class Student extends Model
     {
         return [
             'status' => StudentStatus::class,
+            'birth_date' => 'date',
         ];
     }
 

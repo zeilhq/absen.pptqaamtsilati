@@ -8,11 +8,13 @@ use App\Http\Controllers\Admin\GroupController;
 use App\Http\Controllers\Admin\PromotionController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\ScheduleController;
+use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\StudentController;
 use App\Http\Controllers\Admin\TeacherController;
 use App\Http\Controllers\Admin\TelegramController;
 use App\Http\Controllers\Admin\TestController;
 use App\Http\Controllers\Akademik\DashboardController as AkademikDashboardController;
+use App\Http\Controllers\Akademik\MonitoringController as AkademikMonitoringController;
 use App\Http\Controllers\Akademik\ReportController as AkademikReportController;
 use App\Http\Controllers\Akademik\TeacherLeaveController;
 use App\Http\Controllers\Attendance\StudentAttendanceController;
@@ -20,9 +22,13 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Pengajar\DashboardController as PengajarDashboardController;
 use App\Http\Controllers\Pengajar\ReportController as PengajarReportController;
 use App\Http\Controllers\Reports\StudentReportController;
+use App\Http\Controllers\SubstitutionController;
+use App\Http\Controllers\Supervisor\AccountController as SupervisorAccountController;
 use App\Http\Controllers\Supervisor\DashboardController as SupervisorDashboardController;
+use App\Http\Controllers\Supervisor\HolidayController as SupervisorHolidayController;
 use App\Http\Controllers\Supervisor\LeaveRequestController;
 use App\Http\Controllers\Supervisor\MonitoringController;
+use App\Http\Controllers\Supervisor\ReportController as SupervisorReportController;
 use App\Http\Controllers\Supervisor\TeacherAttendanceController;
 use App\Http\Controllers\Supervisor\WaLogController;
 use Illuminate\Support\Facades\Route;
@@ -60,6 +66,11 @@ Route::middleware('auth')->group(function (): void {
         Route::post('attendance/santri', [AdminAttendanceController::class, 'storeSantri'])->name('attendance.santri.store');
         Route::get('attendance/pengajar', [AdminAttendanceController::class, 'pengajar'])->name('attendance.pengajar');
         Route::post('attendance/pengajar', [AdminAttendanceController::class, 'storePengajar'])->name('attendance.pengajar.store');
+        Route::post('attendance/holidays', [AdminAttendanceController::class, 'storeHoliday'])->name('attendance.holidays.store');
+
+        Route::get('substitutions', [SubstitutionController::class, 'index'])->name('substitutions.index');
+        Route::post('substitutions', [SubstitutionController::class, 'store'])->name('substitutions.store');
+        Route::delete('substitutions/{teacherSubstitution}', [SubstitutionController::class, 'destroy'])->name('substitutions.destroy');
 
         Route::get('students', [StudentController::class, 'index'])->name('students.index');
         Route::post('students', [StudentController::class, 'store'])->name('students.store');
@@ -86,14 +97,26 @@ Route::middleware('auth')->group(function (): void {
         Route::get('promotions', [PromotionController::class, 'index'])->name('promotions.index');
         Route::put('promotions/{student}', [PromotionController::class, 'update'])->name('promotions.update');
         Route::post('promotions/{student}/promote', [PromotionController::class, 'promote'])->name('promotions.promote');
+        Route::delete('promotions/{student}', [PromotionController::class, 'destroy'])->name('promotions.destroy');
 
         Route::get('reports', [AdminReportController::class, 'index'])->name('reports.index');
         Route::get('reports/recap-pdf', [AdminReportController::class, 'recapPdf'])->name('reports.recap-pdf');
+        Route::get('reports/recap-data', [AdminReportController::class, 'recapData'])->name('reports.recap-data');
 
         Route::get('telegram', [TelegramController::class, 'index'])->name('telegram.index');
         Route::put('telegram/settings', [TelegramController::class, 'update'])->name('telegram.update');
         Route::post('telegram/test', [TelegramController::class, 'test'])->name('telegram.test');
         Route::post('telegram/logs/{log}/retry', [TelegramController::class, 'retry'])->name('telegram.retry');
+
+        Route::get('wa-gateway/status', [TelegramController::class, 'waStatus'])->name('wa-gateway.status');
+        Route::get('wa-gateway/qr', [TelegramController::class, 'waQr'])->name('wa-gateway.qr');
+        Route::post('wa-gateway/send', [TelegramController::class, 'waSend'])->name('wa-gateway.send');
+        Route::post('wa-gateway/logout', [TelegramController::class, 'waLogout'])->name('wa-gateway.logout');
+
+        Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::get('account', [SupervisorAccountController::class, 'index'])->name('account.index');
+        Route::put('account/profile', [SupervisorAccountController::class, 'updateProfile'])->name('account.profile');
+        Route::put('account/password', [SupervisorAccountController::class, 'updatePassword'])->name('account.password');
 
         Route::get('ai-agent', [AiAgentController::class, 'index'])->name('ai-agent.index');
         Route::post('ai-agent/chat', [AiAgentController::class, 'chat'])->middleware('throttle:20,1')->name('ai-agent.chat');
@@ -106,6 +129,8 @@ Route::middleware('auth')->group(function (): void {
 
         Route::get('teacher-attendance', [TeacherAttendanceController::class, 'index'])->name('teacher-attendance.index');
         Route::post('teacher-attendance', [TeacherAttendanceController::class, 'store'])->name('teacher-attendance.store');
+        Route::get('student-attendance', [StudentAttendanceController::class, 'index'])->name('student-attendance.index');
+        Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store');
 
         Route::get('leave-requests', [LeaveRequestController::class, 'index'])->name('leave-requests.index');
         Route::post('leave-requests/{teacherAttendance}/decide', [LeaveRequestController::class, 'decide'])->name('leave-requests.decide');
@@ -116,6 +141,24 @@ Route::middleware('auth')->group(function (): void {
 
         Route::get('wa-logs', [WaLogController::class, 'index'])->name('wa-logs.index');
         Route::post('wa-logs/{log}/retry', [WaLogController::class, 'retry'])->name('wa-logs.retry');
+
+        Route::get('reports', [SupervisorReportController::class, 'index'])->name('reports.index');
+        Route::get('reports/recap-pdf', [SupervisorReportController::class, 'recapPdf'])->name('reports.recap-pdf');
+        Route::get('reports/recap-data', [SupervisorReportController::class, 'recapData'])->name('reports.recap-data');
+
+        Route::get('holidays', [SupervisorHolidayController::class, 'index'])->name('holidays.index');
+        Route::post('holidays', [SupervisorHolidayController::class, 'store'])->name('holidays.store');
+
+        Route::get('substitutions', [SubstitutionController::class, 'index'])->name('substitutions.index');
+        Route::post('substitutions', [SubstitutionController::class, 'store'])->name('substitutions.store');
+        Route::delete('substitutions/{teacherSubstitution}', [SubstitutionController::class, 'destroy'])->name('substitutions.destroy');
+
+        Route::get('groups', [GroupController::class, 'index'])->name('groups.index');
+        Route::get('students', [StudentController::class, 'index'])->name('students.index');
+
+        Route::get('account', [SupervisorAccountController::class, 'index'])->name('account.index');
+        Route::put('account/profile', [SupervisorAccountController::class, 'updateProfile'])->name('account.profile');
+        Route::put('account/password', [SupervisorAccountController::class, 'updatePassword'])->name('account.password');
     });
 
     Route::middleware('role:akademik')->prefix('akademik')->name('akademik.')->group(function (): void {
@@ -124,9 +167,15 @@ Route::middleware('auth')->group(function (): void {
         Route::post('leave-requests', [TeacherLeaveController::class, 'store'])->name('leave-requests.store');
         Route::get('student-attendance', [StudentAttendanceController::class, 'index'])->name('student-attendance.index');
         Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store');
+        Route::get('teacher-monitoring', [AkademikMonitoringController::class, 'teachers'])->name('teacher-monitoring.index');
+        Route::get('student-monitoring', [GroupController::class, 'index'])->name('student-monitoring.index');
         Route::get('reports', [AkademikReportController::class, 'index'])->name('reports.index');
         Route::get('promotions', [PromotionController::class, 'index'])->name('promotions.index');
         Route::put('promotions/{student}', [PromotionController::class, 'update'])->name('promotions.update');
+        Route::get('students', [StudentController::class, 'index'])->name('students.index');
+        Route::get('account', [SupervisorAccountController::class, 'index'])->name('account.index');
+        Route::put('account/profile', [SupervisorAccountController::class, 'updateProfile'])->name('account.profile');
+        Route::put('account/password', [SupervisorAccountController::class, 'updatePassword'])->name('account.password');
     });
 
     Route::middleware('role:pengajar')->prefix('pengajar')->name('pengajar.')->group(function (): void {
@@ -134,5 +183,9 @@ Route::middleware('auth')->group(function (): void {
         Route::get('student-attendance', [StudentAttendanceController::class, 'index'])->name('student-attendance.index');
         Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store');
         Route::get('reports', [PengajarReportController::class, 'index'])->name('reports.index');
+        Route::get('students', [StudentController::class, 'index'])->name('students.index');
+        Route::get('account', [SupervisorAccountController::class, 'index'])->name('account.index');
+        Route::put('account/profile', [SupervisorAccountController::class, 'updateProfile'])->name('account.profile');
+        Route::put('account/password', [SupervisorAccountController::class, 'updatePassword'])->name('account.password');
     });
 });
