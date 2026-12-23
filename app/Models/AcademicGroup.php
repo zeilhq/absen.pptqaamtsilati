@@ -93,7 +93,7 @@ class AcademicGroup extends Model
     public function teachers(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'academic_group_teachers', 'academic_group_id', 'teacher_id')
-            ->withPivot('is_own_group')
+            ->withPivot(['is_own_group', 'can_input_tests'])
             ->withTimestamps();
     }
 }

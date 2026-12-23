@@ -172,6 +172,43 @@ const hasActiveSubstitution = computed<boolean>(() =>
     Boolean((page.props as { hasActiveSubstitution?: boolean }).hasActiveSubstitution),
 );
 
+const hasTestInputAccess = computed<boolean>(() =>
+    Boolean((page.props as { hasTestInputAccess?: boolean }).hasTestInputAccess),
+);
+
+const unhandledAlfaCount = computed<number>(
+    () => (page.props as { unhandledAlfaCount?: number }).unhandledAlfaCount ?? 0,
+);
+
+function hasRedDot(item: NavItem): boolean {
+    if (
+        pendingLeaveCount.value > 0 &&
+        (item.href === '/admin/leave-requests' ||
+            item.href === supervisorRoutes.leaveRequests.index.url())
+    ) {
+        return true;
+    }
+    if (
+        unhandledAlfaCount.value > 0 &&
+        (item.href === '/admin/monitoring' ||
+            item.href === supervisorRoutes.monitoring.index.url() ||
+            item.href === '/akademik/monitoring')
+    ) {
+        return true;
+    }
+    return false;
+}
+
+function redDotTitle(item: NavItem): string {
+    if (
+        item.href === '/admin/leave-requests' ||
+        item.href === supervisorRoutes.leaveRequests.index.url()
+    ) {
+        return `${pendingLeaveCount.value} izin pengajar menunggu ACC`;
+    }
+    return `${unhandledAlfaCount.value} santri alfa belum ditindak hari ini`;
+}
+
 function buildAcademicSubItems(baseHref: string, includeAll = false): NavSubItem[] {
     if (!academicGroups.value.length) {
         return [];
@@ -215,6 +252,16 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     label: 'Pengganti Pengajar',
                     href: '/admin/substitutions',
                     icon: Repeat,
+                },
+                {
+                    label: 'ACC Izin Pengajar',
+                    href: '/admin/leave-requests',
+                    icon: CalendarOff,
+                },
+                {
+                    label: 'Pantauan & Koordinasi',
+                    href: '/admin/monitoring',
+                    icon: Eye,
                 },
             ],
         },
@@ -359,6 +406,13 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     children: buildAcademicSubItems('/supervisor/groups', false),
                 },
                 {
+                    key: 'supervisor-tests',
+                    label: 'Hasil Tes',
+                    href: '/supervisor/tests',
+                    icon: ClipboardCheck,
+                    children: buildAcademicSubItems('/supervisor/tests', false),
+                },
+                {
                     label: 'Pantauan & Koordinasi',
                     href: supervisorRoutes.monitoring.index.url(),
                     icon: Eye,
@@ -414,6 +468,16 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     icon: Eye,
                 },
                 {
+                    label: 'Pemantauan',
+                    href: '/akademik/monitoring',
+                    icon: AlertCircle,
+                },
+                {
+                    label: 'Hasil Tes',
+                    href: '/akademik/tests',
+                    icon: ClipboardCheck,
+                },
+                {
                     label: 'Kenaikan Tingkat',
                     href: akademikRoutes.promotions.index.url(),
                     icon: TrendingUp,
@@ -448,6 +512,15 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     href: pengajarRoutes.studentAttendance.index.url(),
                     icon: CalendarCheck2,
                 },
+                ...(hasTestInputAccess.value
+                    ? [
+                          {
+                              label: 'Hasil Tes',
+                              href: '/pengajar/tests',
+                              icon: ClipboardCheck,
+                          },
+                      ]
+                    : []),
             ],
         },
         {
@@ -486,7 +559,9 @@ const dockCenterHref = computed(() => {
     return '';
 });
 const mobileDockItems = computed<NavItem[]>(() => {
-    const items = navItems.value.filter((i) => !i.key?.endsWith('-students')).slice(0, 5);
+    const items = navItems.value
+        .filter((i) => role.value === 'pengajar' || !i.key?.endsWith('-students'))
+        .slice(0, 5);
     const centerHref = dockCenterHref.value;
     const centerItem = items.find((i) => i.href === centerHref);
     if (!centerItem) {
@@ -846,13 +921,12 @@ try {
                     :class="sidebarMini ? 'justify-center gap-0' : 'justify-between gap-2'"
                 >
                     <div class="flex min-w-0 items-center gap-3">
-                        <div
-                            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-base font-extrabold"
-                            style="background: var(--ink); color: var(--surface)"
+                        <img
+                            :src="'/images/logo-pptqa.jpg'"
+                            alt="Logo PPTQA"
+                            class="h-9 w-9 shrink-0 rounded-[10px] object-cover ring-1 ring-line"
                             :title="sidebarMini ? 'Absensi PPTQA' : undefined"
-                        >
-                            A
-                        </div>
+                        />
                         <div v-if="!sidebarMini" class="min-w-0 leading-tight">
                             <p
                                 class="truncate font-display text-[16px] font-bold tracking-tight text-ink"
@@ -974,13 +1048,9 @@ try {
                                     item.label
                                 }}</span>
                                 <span
-                                    v-if="
-                                        role === 'supervisor' &&
-                                        pendingLeaveCount > 0 &&
-                                        item.href === supervisorRoutes.leaveRequests.index.url()
-                                    "
+                                    v-if="hasRedDot(item)"
                                     class="h-2.5 w-2.5 shrink-0 rounded-full bg-alfa ring-2 ring-[color:var(--surface)]"
-                                    :title="`${pendingLeaveCount} izin pengajar menunggu ACC`"
+                                    :title="redDotTitle(item)"
                                 />
                             </Link>
                         </li>
@@ -1031,12 +1101,11 @@ try {
                             class="flex h-16 items-center justify-between border-b border-line px-4"
                         >
                             <div class="flex items-center gap-2.5">
-                                <div
-                                    class="flex h-9 w-9 items-center justify-center rounded-xl text-sm font-extrabold text-[#0a0a0a]"
-                                    style="background: var(--accent)"
-                                >
-                                    A
-                                </div>
+                                <img
+                                    :src="'/images/logo-pptqa.jpg'"
+                                    alt="Logo PPTQA"
+                                    class="h-9 w-9 rounded-xl object-cover ring-1 ring-line"
+                                />
                                 <p class="font-display text-[15px] font-extrabold text-ink">
                                     Absensi PPTQA
                                 </p>
@@ -1548,11 +1617,7 @@ try {
                         <span class="relative flex h-5 w-5 items-center justify-center">
                             <component :is="item.icon" class="h-4 w-4 shrink-0" />
                             <span
-                                v-if="
-                                    role === 'supervisor' &&
-                                    pendingLeaveCount > 0 &&
-                                    item.href === supervisorRoutes.leaveRequests.index.url()
-                                "
+                                v-if="hasRedDot(item)"
                                 class="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-alfa ring-1 ring-[color:var(--surface)]"
                             />
                         </span>

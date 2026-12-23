@@ -82,6 +82,21 @@ class HandleInertiaRequests extends Middleware
                     ->where('substitute_teacher_id', $user->id)
                     ->exists()
                 : false,
+            'hasTestInputAccess' => fn () => $user && $user->role === UserRole::Pengajar
+                ? $user->testInputAcademicGroupIds() !== []
+                : false,
+            'unhandledAlfaCount' => fn () => $user && in_array($user->role, [UserRole::Admin, UserRole::Supervisor, UserRole::Akademik], true)
+                ? StudentAttendance::query()
+                    ->where('status', 'alfa')
+                    ->whereDate('attendance_date', now()->toDateString())
+                    ->where('is_followed_up', false)
+                    ->when($user->role === UserRole::Akademik, function ($query) use ($user): void {
+                        $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
+                        $allowedIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
+                        $query->whereHas('teachingGroup', fn ($g) => $g->whereIn('academic_group_id', $allowedIds ?: [0]));
+                    })
+                    ->count()
+                : 0,
             'todayKbmSchedules' => fn () => $user ? $this->todayKbmSchedules() : [],
         ];
     }

@@ -82,12 +82,11 @@ const demoAccounts = [
             class="relative hidden w-[46%] max-w-[640px] flex-col justify-between overflow-hidden border-r border-line bg-surface p-10 lg:flex xl:p-14"
         >
             <div class="relative flex items-center gap-3">
-                <div
-                    class="flex h-11 w-11 items-center justify-center rounded-[12px] text-lg font-extrabold"
-                    style="background: var(--accent); color: var(--accent-ink)"
-                >
-                    A
-                </div>
+                <img
+                    :src="'/images/logo-pptqa.jpg'"
+                    alt="Logo PPTQA"
+                    class="h-11 w-11 rounded-[12px] object-cover ring-1 ring-line"
+                />
                 <div>
                     <p class="font-display text-lg font-bold tracking-tight text-ink">
                         Absensi PPTQA
@@ -148,12 +147,11 @@ const demoAccounts = [
         <section class="flex flex-1 items-center justify-center px-4 py-10 sm:px-8">
             <div class="w-full max-w-md">
                 <div class="mb-7 lg:hidden">
-                    <div
-                        class="mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] text-lg font-extrabold"
-                        style="background: var(--accent); color: var(--accent-ink)"
-                    >
-                        A
-                    </div>
+                    <img
+                        :src="'/images/logo-pptqa.jpg'"
+                        alt="Logo PPTQA"
+                        class="mb-3 h-11 w-11 rounded-[12px] object-cover ring-1 ring-line"
+                    />
                     <h1 class="font-display text-2xl font-bold tracking-tight text-ink">
                         Absensi PPTQA
                     </h1>

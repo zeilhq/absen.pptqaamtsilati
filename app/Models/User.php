@@ -116,7 +116,21 @@ class User extends Authenticatable
     public function academicGroups(): BelongsToMany
     {
         return $this->belongsToMany(AcademicGroup::class, 'academic_group_teachers', 'teacher_id', 'academic_group_id')
-            ->withPivot('is_own_group')
+            ->withPivot(['is_own_group', 'can_input_tests'])
             ->withTimestamps();
+    }
+
+    /**
+     * Academic group IDs where this user is explicitly permitted to input tests.
+     *
+     * @return array<int, int>
+     */
+    public function testInputAcademicGroupIds(): array
+    {
+        return $this->academicGroups()
+            ->wherePivot('can_input_tests', true)
+            ->pluck('academic_groups.id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
     }
 }

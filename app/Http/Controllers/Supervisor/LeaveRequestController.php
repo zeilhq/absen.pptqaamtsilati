@@ -49,8 +49,12 @@ class LeaveRequestController extends Controller
             ])->all();
 
         $base = TeacherAttendance::query()->where('source', AttendanceSource::AcademicRequest);
+        $baseUrl = $request->user()?->role->value === 'admin'
+            ? '/admin/leave-requests'
+            : '/supervisor/leave-requests';
 
         return Inertia::render('supervisor/LeaveRequests', [
+            'baseUrl' => $baseUrl,
             'requests' => $requests,
             'statusFilter' => $filter,
             'counts' => [

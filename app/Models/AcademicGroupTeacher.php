@@ -6,13 +6,14 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['academic_group_id', 'teacher_id', 'is_own_group'])]
+#[Fillable(['academic_group_id', 'teacher_id', 'is_own_group', 'can_input_tests'])]
 class AcademicGroupTeacher extends Model
 {
     protected function casts(): array
     {
         return [
             'is_own_group' => 'boolean',
+            'can_input_tests' => 'boolean',
         ];
     }
 

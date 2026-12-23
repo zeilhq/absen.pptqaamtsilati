@@ -4,6 +4,7 @@ import { Link, router } from '@inertiajs/vue3';
 import {
     AlertCircle,
     CalendarDays,
+    ClipboardCheck,
     GraduationCap,
     Layers,
     Loader2,
@@ -33,6 +34,8 @@ interface AcademicRow {
     teaching_groups_count: number;
     students_count: number;
     promotion_requirements?: RequirementItem[];
+    test_input_teacher_ids?: number[];
+    test_input_teachers?: Array<{ id: number; name: string }>;
 }
 
 interface RoleRow {
@@ -47,6 +50,7 @@ const props = defineProps<{
     roles: RoleRow[];
     academics: AcademicRow[];
     leaders: Array<{ id: number; name: string }>;
+    teachers?: Array<{ id: number; name: string }>;
 }>();
 
 /* Hijri date adjustment */
@@ -252,6 +256,62 @@ function deleteAcademic(academic: AcademicRow) {
     }
 }
 
+/* Test input permission modal */
+const testPermModal = reactive<{
+    open: boolean;
+    academic: AcademicRow | null;
+    selectedIds: number[];
+    busy: boolean;
+    error: string;
+}>({
+    open: false,
+    academic: null,
+    selectedIds: [],
+    busy: false,
+    error: '',
+});
+
+function openTestPermModal(academic: AcademicRow) {
+    testPermModal.academic = academic;
+    testPermModal.selectedIds = [...(academic.test_input_teacher_ids ?? [])];
+    testPermModal.error = '';
+    testPermModal.open = true;
+}
+
+function toggleTestPermTeacher(id: number) {
+    testPermModal.selectedIds = testPermModal.selectedIds.includes(id)
+        ? testPermModal.selectedIds.filter((item) => item !== id)
+        : [...testPermModal.selectedIds, id];
+}
+
+function saveTestPermissions() {
+    const academic = testPermModal.academic;
+    if (!academic || testPermModal.busy) {
+        return;
+    }
+    testPermModal.busy = true;
+    testPermModal.error = '';
+    router.put(
+        `/admin/settings/academics/${academic.id}/test-permissions`,
+        {
+            teacher_ids: testPermModal.selectedIds,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                testPermModal.open = false;
+            },
+            onError: (errors: Record<string, string>) => {
+                testPermModal.error =
+                    Object.values(errors)[0] ?? 'Gagal menyimpan izin pengajar input tes.';
+            },
+            onFinish: () => {
+                testPermModal.busy = false;
+            },
+        },
+    );
+}
+
 const offsets = [-2, -1, 0, 1, 2];
 </script>
 
@@ -441,6 +501,71 @@ const offsets = [-2, -1, 0, 1, 2];
                                     @click="openReqModal(academic)"
                                 >
                                     <Pencil class="h-3.5 w-3.5" /> Atur Syarat
+                                </button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Pengaturan Pengajar yang Diizinkan Input Tes -->
+        <section class="card mt-4 overflow-hidden">
+            <header
+                class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5"
+            >
+                <div>
+                    <h2 class="font-display flex items-center gap-2 text-base font-bold text-ink">
+                        <ClipboardCheck class="h-4 w-4 text-muted" /> Pengajar Diizinkan Input Tes
+                    </h2>
+                    <p class="mt-0.5 text-xs text-muted">
+                        Pilih pengajar yang diberikan akses menginput hasil tes santri di tiap
+                        akademik.
+                    </p>
+                </div>
+            </header>
+            <div v-if="academics.length === 0" class="px-4 py-10 text-center text-xs text-muted">
+                Belum ada akademik.
+            </div>
+            <div v-else class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Akademik</th>
+                            <th>Pengajar yang Diizinkan</th>
+                            <th class="text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="academic in academics" :key="`tperm-${academic.id}`">
+                            <td class="font-bold whitespace-nowrap text-ink">
+                                {{ academic.name }}
+                            </td>
+                            <td>
+                                <div
+                                    v-if="academic.test_input_teachers?.length"
+                                    class="flex flex-wrap gap-1.5"
+                                >
+                                    <span
+                                        v-for="t in academic.test_input_teachers"
+                                        :key="t.id"
+                                        class="chip chip-hadir !px-2 !py-0.5 !text-[11px]"
+                                    >
+                                        {{ t.name }}
+                                    </span>
+                                </div>
+                                <span v-else class="text-xs text-muted">
+                                    Belum ada pengajar yang diizinkan (hanya Admin, Supervisor &
+                                    Ketua Akademik).
+                                </span>
+                            </td>
+                            <td class="text-right whitespace-nowrap">
+                                <button
+                                    type="button"
+                                    class="btn btn-outline btn-sm"
+                                    @click="openTestPermModal(academic)"
+                                >
+                                    <Pencil class="h-3.5 w-3.5" /> Atur Pengajar
                                 </button>
                             </td>
                         </tr>
@@ -669,6 +794,69 @@ const offsets = [-2, -1, 0, 1, 2];
                     <Loader2 v-if="reqModal.busy" class="h-4 w-4 anim-spin" />
                     {{ reqModal.busy ? 'Menyimpan…' : 'Simpan Syarat' }}
                 </button>
+            </template>
+        </Modal>
+
+        <!-- Test Permission Modal -->
+        <Modal
+            :open="testPermModal.open"
+            :title="`Pengajar Input Tes — ${testPermModal.academic?.name ?? ''}`"
+            max-width="max-w-md"
+            @close="testPermModal.open = false"
+        >
+            <div class="space-y-3">
+                <div
+                    v-if="testPermModal.error"
+                    class="rounded-xl bg-alfa-soft px-3 py-2 text-xs font-medium text-alfa-ink"
+                >
+                    <AlertCircle class="mr-1 inline h-3.5 w-3.5" />{{ testPermModal.error }}
+                </div>
+                <p class="text-xs text-muted">
+                    Centang pengajar yang diizinkan untuk menginput hasil tes pada akademik ini.
+                </p>
+                <div
+                    v-if="!teachers?.length"
+                    class="rounded-xl border border-dashed border-line px-3 py-5 text-center text-xs text-muted"
+                >
+                    Belum ada akun pengajar aktif.
+                </div>
+                <div v-else class="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                    <label
+                        v-for="t in teachers"
+                        :key="t.id"
+                        class="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-[color:var(--surface-2)]/40 px-3 py-2 text-xs transition-colors hover:border-[color:var(--ink)]/20"
+                    >
+                        <input
+                            type="checkbox"
+                            class="h-4 w-4 rounded accent-[var(--accent)]"
+                            :checked="testPermModal.selectedIds.includes(t.id)"
+                            @change="toggleTestPermTeacher(t.id)"
+                        />
+                        <span class="font-semibold text-ink">{{ t.name }}</span>
+                    </label>
+                </div>
+            </div>
+            <template #footer>
+                <div class="btn-pair">
+                    <button
+                        type="button"
+                        class="btn btn-outline pair-item"
+                        style="--pair-index: 0"
+                        @click="testPermModal.open = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary pair-item"
+                        style="--pair-index: 1"
+                        :disabled="testPermModal.busy"
+                        @click="saveTestPermissions"
+                    >
+                        <Loader2 v-if="testPermModal.busy" class="h-4 w-4 anim-spin" />
+                        Simpan Izin
+                    </button>
+                </div>
             </template>
         </Modal>
     </AppShell>

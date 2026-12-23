@@ -1,10 +1,11 @@
 ﻿<script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import {
     AlertCircle,
     AlertTriangle,
     CalendarDays,
+    CheckCircle2,
     Clock,
     Loader2,
     MessageSquarePlus,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import Modal from '@/components/Modal.vue';
-import { formatDate, todayString } from '@/lib/format';
+import { formatDate, formatDateTime, todayString } from '@/lib/format';
 import supervisorRoutes from '@/routes/supervisor';
 
 interface NoteRow {
@@ -28,18 +29,27 @@ interface NoteRow {
     created_at: string | null;
 }
 
+interface AlfaRow {
+    id: number;
+    student: string | null;
+    nis: string | null;
+    teaching_group: string | null;
+    academic_group?: string | null;
+    teacher: string | null;
+    time: string | null;
+    notes: string | null;
+    is_followed_up: boolean;
+    follow_up_notes: string | null;
+    followed_up_by: string | null;
+    followed_up_at: string | null;
+}
+
 const props = defineProps<{
+    baseUrl?: string;
+    canManage?: boolean;
     date: string;
     dateLabel: string;
-    alfaToday: Array<{
-        id: number;
-        student: string | null;
-        nis: string | null;
-        teaching_group: string | null;
-        teacher: string | null;
-        time: string | null;
-        notes: string | null;
-    }>;
+    alfaToday: AlfaRow[];
     unrecorded: Array<{
         teaching_group: string;
         teacher: string;
@@ -49,6 +59,12 @@ const props = defineProps<{
     }>;
     notes: NoteRow[];
 }>();
+
+const monitoringBaseUrl = computed(() => props.baseUrl ?? '/supervisor/monitoring');
+const allowManage = computed(() => props.canManage !== false);
+const unhandledAlfaCount = computed(
+    () => props.alfaToday.filter((row) => !row.is_followed_up).length,
+);
 
 const form = reactive({ title: '', content: '', note_date: props.date || todayString() });
 const busy = ref(false);
@@ -82,7 +98,7 @@ function saveNote() {
     }
     busy.value = true;
     router.post(
-        supervisorRoutes.monitoring.notes.store.url(),
+        props.baseUrl ? `${props.baseUrl}/notes` : supervisorRoutes.monitoring.notes.store.url(),
         {
             title: form.title.trim() || null,
             content: form.content.trim(),
@@ -110,7 +126,67 @@ function confirmDelete() {
     if (!note) {
         return;
     }
-    router.delete(supervisorRoutes.monitoring.notes.destroy.url(note.id), { preserveScroll: true });
+    router.delete(
+        props.baseUrl
+            ? `${props.baseUrl}/notes/${note.id}`
+            : supervisorRoutes.monitoring.notes.destroy.url(note.id),
+        { preserveScroll: true },
+    );
+}
+
+/* Alfa follow-up modal */
+const followUpModal = reactive<{
+    open: boolean;
+    row: AlfaRow | null;
+    is_followed_up: boolean;
+    follow_up_notes: string;
+    busy: boolean;
+    error: string;
+}>({
+    open: false,
+    row: null,
+    is_followed_up: true,
+    follow_up_notes: '',
+    busy: false,
+    error: '',
+});
+
+function openFollowUpModal(row: AlfaRow) {
+    followUpModal.row = row;
+    followUpModal.is_followed_up = row.is_followed_up ? true : true;
+    followUpModal.follow_up_notes = row.follow_up_notes ?? '';
+    followUpModal.error = '';
+    followUpModal.open = true;
+}
+
+function submitFollowUp(nextStatus?: boolean) {
+    const row = followUpModal.row;
+    if (!row || followUpModal.busy) {
+        return;
+    }
+    const status = nextStatus !== undefined ? nextStatus : followUpModal.is_followed_up;
+    followUpModal.busy = true;
+    followUpModal.error = '';
+    router.post(
+        `${monitoringBaseUrl.value}/alfa/${row.id}/follow-up`,
+        {
+            is_followed_up: status,
+            follow_up_notes: followUpModal.follow_up_notes.trim() || null,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                followUpModal.open = false;
+            },
+            onError: (errors: Record<string, string>) => {
+                followUpModal.error =
+                    Object.values(errors)[0] ?? 'Gagal menyimpan status tindak lanjut.';
+            },
+            onFinish: () => {
+                followUpModal.busy = false;
+            },
+        },
+    );
 }
 </script>
 
@@ -145,6 +221,9 @@ function confirmDelete() {
             <span class="font-semibold text-ink">{{ dateLabel }}</span>
             <span class="ml-auto flex flex-wrap gap-1.5 text-xs">
                 <span class="chip chip-alfa">{{ alfaToday.length }} santri alfa</span>
+                <span v-if="unhandledAlfaCount > 0" class="chip chip-warn">
+                    {{ unhandledAlfaCount }} belum ditindak
+                </span>
                 <span class="chip chip-izin">{{ unrecorded.length }} sesi belum diabsen</span>
             </span>
         </div>
@@ -197,6 +276,47 @@ function confirmDelete() {
                             >
                                 {{ row.notes }}
                             </p>
+
+                            <!-- Follow-up status & report -->
+                            <div
+                                class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-[color:var(--surface-2)]/50 px-2.5 py-2"
+                            >
+                                <div class="min-w-0 flex-1 text-[11px]">
+                                    <span
+                                        class="chip !px-2 !py-0.5 !text-[10px] font-bold"
+                                        :class="row.is_followed_up ? 'chip-hadir' : 'chip-alfa'"
+                                    >
+                                        <CheckCircle2 v-if="row.is_followed_up" class="h-3 w-3" />
+                                        {{
+                                            row.is_followed_up ? 'Sudah Ditindak' : 'Belum Ditindak'
+                                        }}
+                                    </span>
+                                    <p
+                                        v-if="row.follow_up_notes"
+                                        class="mt-1 leading-snug text-ink"
+                                    >
+                                        {{ row.follow_up_notes }}
+                                    </p>
+                                    <p
+                                        v-if="row.is_followed_up && row.followed_up_by"
+                                        class="mt-0.5 text-[10px] text-muted"
+                                    >
+                                        Ditindak oleh {{ row.followed_up_by
+                                        }}<span v-if="row.followed_up_at">
+                                            · {{ formatDateTime(row.followed_up_at) }}</span
+                                        >
+                                    </p>
+                                </div>
+                                <button
+                                    v-if="allowManage"
+                                    type="button"
+                                    class="btn btn-sm shrink-0"
+                                    :class="row.is_followed_up ? 'btn-outline' : 'btn-primary'"
+                                    @click="openFollowUpModal(row)"
+                                >
+                                    {{ row.is_followed_up ? 'Ubah' : 'Tindak' }}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -249,8 +369,12 @@ function confirmDelete() {
         </div>
 
         <!-- Coordination notes -->
-        <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+        <div
+            class="mt-4 grid gap-4"
+            :class="allowManage ? 'xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]' : ''"
+        >
             <form
+                v-if="allowManage"
                 class="card card-pad h-fit space-y-3.5"
                 :class="{ 'anim-shake': shake }"
                 @submit.prevent="saveNote"
@@ -353,6 +477,7 @@ function confirmDelete() {
                                 </p>
                             </div>
                             <button
+                                v-if="allowManage"
                                 type="button"
                                 class="btn btn-danger-soft btn-icon btn-motion shrink-0"
                                 title="Hapus catatan"
@@ -397,6 +522,87 @@ function confirmDelete() {
                         @click="confirmDelete"
                     >
                         <Trash2 class="h-4 w-4" /> Ya, Hapus
+                    </button>
+                </div>
+            </template>
+        </Modal>
+
+        <!-- Follow-up Alfa Modal -->
+        <Modal
+            :open="followUpModal.open"
+            :title="`Tindak Lanjut Alfa — ${followUpModal.row?.student ?? ''}`"
+            max-width="max-w-md"
+            @close="followUpModal.open = false"
+        >
+            <div class="space-y-3.5">
+                <div
+                    v-if="followUpModal.error"
+                    class="rounded-xl bg-alfa-soft px-3 py-2 text-xs font-medium text-alfa-ink"
+                >
+                    <AlertCircle class="mr-1 inline h-3.5 w-3.5" />{{ followUpModal.error }}
+                </div>
+
+                <div>
+                    <label class="label">Status Tindak Lanjut</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            class="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-colors"
+                            :class="
+                                followUpModal.is_followed_up
+                                    ? 'border-hadir bg-hadir text-white'
+                                    : 'border-line bg-[color:var(--surface-2)] text-muted hover:text-ink'
+                            "
+                            @click="followUpModal.is_followed_up = true"
+                        >
+                            <CheckCircle2 class="h-4 w-4" /> Sudah Ditindak
+                        </button>
+                        <button
+                            type="button"
+                            class="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-colors"
+                            :class="
+                                !followUpModal.is_followed_up
+                                    ? 'border-alfa bg-alfa text-white'
+                                    : 'border-line bg-[color:var(--surface-2)] text-muted hover:text-ink'
+                            "
+                            @click="followUpModal.is_followed_up = false"
+                        >
+                            Belum Ditindak
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="label" for="fu-notes">Keterangan Tindak Lanjut</label>
+                    <textarea
+                        id="fu-notes"
+                        v-model="followUpModal.follow_up_notes"
+                        rows="3"
+                        maxlength="1000"
+                        class="textarea"
+                        placeholder="Contoh: Sudah menghubungi wali santri / sedang dalam pemantauan asrama…"
+                    />
+                </div>
+            </div>
+            <template #footer>
+                <div class="btn-pair">
+                    <button
+                        type="button"
+                        class="btn btn-outline pair-item"
+                        style="--pair-index: 0"
+                        @click="followUpModal.open = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary pair-item"
+                        style="--pair-index: 1"
+                        :disabled="followUpModal.busy"
+                        @click="submitFollowUp()"
+                    >
+                        <Loader2 v-if="followUpModal.busy" class="h-4 w-4 anim-spin" />
+                        Simpan
                     </button>
                 </div>
             </template>

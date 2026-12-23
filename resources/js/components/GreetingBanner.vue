@@ -107,7 +107,6 @@ const greetingMeta = computed(() => {
                         >
                             {{ roleLabel }}
                         </span>
-                        <span class="text-[11px] opacity-75">· {{ periodLabel }}</span>
                     </div>
 
                     <p class="mt-1.5 text-xs leading-relaxed opacity-80">

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicGroup;
 use App\Models\AcademicLevel;
@@ -17,13 +18,29 @@ class TestController extends Controller
 {
     public function index(Request $request): Response
     {
+        $user = $request->user();
+        $role = $user?->role;
+
+        $allowedAcademicIds = null;
+        if ($role === UserRole::Akademik && $user) {
+            $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
+            $allowedAcademicIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
+        } elseif ($role === UserRole::Pengajar && $user) {
+            $allowedAcademicIds = $user->testInputAcademicGroupIds();
+            abort_if($allowedAcademicIds === [], 403, 'Anda belum diizinkan untuk menginput hasil tes.');
+        }
+
         $academics = AcademicGroup::query()
+            ->when($allowedAcademicIds !== null, fn ($q) => $q->whereIn('id', $allowedAcademicIds ?: [0]))
             ->with('levels')
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
 
         $academicFilter = $request->integer('academic_group_id') ?: ($academics->first()?->id);
+        if ($allowedAcademicIds !== null && $academicFilter && ! in_array($academicFilter, $allowedAcademicIds, true)) {
+            $academicFilter = $academics->first()?->id;
+        }
         $groupFilter = $request->integer('teaching_group_id') ?: null;
 
         $stats = StudentTest::query()
@@ -51,7 +68,16 @@ class TestController extends Controller
             ->orderBy('name')
             ->get();
 
+        $baseUrl = match ($role) {
+            UserRole::Supervisor => '/supervisor/tests',
+            UserRole::Akademik => '/akademik/tests',
+            UserRole::Pengajar => '/pengajar/tests',
+            default => '/admin/tests',
+        };
+
         return Inertia::render('admin/Tests', [
+            'baseUrl' => $baseUrl,
+            'canDelete' => in_array($role, [UserRole::Admin, UserRole::Supervisor, UserRole::Akademik], true),
             'academics' => $academics->map(fn (AcademicGroup $group): array => [
                 'id' => $group->id,
                 'name' => $group->name,
@@ -164,6 +190,16 @@ class TestController extends Controller
             'test_date' => ['required', 'date'],
         ]);
 
+        $user = $request->user();
+        if ($user?->role === UserRole::Pengajar) {
+            $allowedIds = $user->testInputAcademicGroupIds();
+            abort_unless(in_array((int) $data['academic_group_id'], $allowedIds, true), 403, 'Anda tidak diizinkan menginput tes di akademik ini.');
+        } elseif ($user?->role === UserRole::Akademik) {
+            $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
+            $allowedIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
+            abort_unless(in_array((int) $data['academic_group_id'], $allowedIds, true), 403, 'Akademik ini di luar kewenangan Anda.');
+        }
+
         $attempt = (int) StudentTest::query()
             ->where('student_id', $data['student_id'])
             ->where('test_name', $data['test_name'])
@@ -178,8 +214,17 @@ class TestController extends Controller
         return back()->with('success', 'Hasil tes berhasil disimpan'.($attempt > 0 ? ' sebagai Tes ke-'.($attempt + 1) : '').'.');
     }
 
-    public function destroy(StudentTest $test): RedirectResponse
+    public function destroy(Request $request, StudentTest $test): RedirectResponse
     {
+        $user = $request->user();
+        abort_if($user?->role === UserRole::Pengajar, 403, 'Hanya Admin, Supervisor, atau Ketua Akademik yang dapat menghapus hasil tes.');
+
+        if ($user?->role === UserRole::Akademik) {
+            $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
+            $allowedIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
+            abort_unless(in_array((int) $test->academic_group_id, $allowedIds, true), 403);
+        }
+
         $test->delete();
 
         return back()->with('success', 'Data tes berhasil dihapus.');

@@ -36,6 +36,7 @@ interface LeaveRow {
 }
 
 const props = defineProps<{
+    baseUrl?: string;
     requests: LeaveRow[];
     statusFilter: string;
     counts: { pending: number; approved: number; rejected: number };
@@ -80,7 +81,9 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
     processingId.value = request.id;
 
     router.post(
-        supervisorRoutes.leaveRequests.decide.url(request.id),
+        props.baseUrl
+            ? `${props.baseUrl}/${request.id}/decide`
+            : supervisorRoutes.leaveRequests.decide.url(request.id),
         { decision, notes: note || null },
         {
             preserveScroll: true,

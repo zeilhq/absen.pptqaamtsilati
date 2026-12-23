@@ -45,10 +45,15 @@ interface GroupRow {
 }
 
 const props = defineProps<{
+    baseUrl?: string;
+    canDelete?: boolean;
     academics: AcademicRow[];
     groups: GroupRow[];
     filters: { academic_group_id: number | null; teaching_group_id: number | null };
 }>();
+
+const testsBaseUrl = computed(() => props.baseUrl ?? testRoutes.index.url());
+const allowDelete = computed(() => props.canDelete !== false);
 
 const selectedGroupId = ref<number | null>(props.filters.teaching_group_id ?? null);
 const historyStudentId = ref<number | null>(null);
@@ -80,8 +85,8 @@ const historyStudent = computed(
 
 const backHref = computed(() =>
     activeAcademic.value
-        ? testRoutes.index.url({ query: { academic_group_id: activeAcademic.value.id } })
-        : testRoutes.index.url(),
+        ? `${testsBaseUrl.value}?academic_group_id=${activeAcademic.value.id}`
+        : testsBaseUrl.value,
 );
 
 const resultOptions: Array<{
@@ -174,7 +179,7 @@ function saveTest() {
     busy.value = true;
     error.value = '';
     router.post(
-        testRoutes.store.url(),
+        testsBaseUrl.value,
         {
             student_id: student.id,
             academic_group_id: academicId,
@@ -201,8 +206,11 @@ function saveTest() {
 }
 
 function deleteTest(test: StudentTestItem) {
+    if (!allowDelete.value) {
+        return;
+    }
     if (window.confirm(`Hapus hasil tes "${test.test_name}"?`)) {
-        router.delete(testRoutes.destroy.url(test.id), {
+        router.delete(`${testsBaseUrl.value}/${test.id}`, {
             preserveScroll: true,
             preserveState: true,
         });
@@ -351,6 +359,7 @@ function deleteTest(test: StudentTestItem) {
                                 </p>
                             </div>
                             <button
+                                v-if="allowDelete"
                                 type="button"
                                 class="btn btn-ghost btn-icon !h-7 !w-7 shrink-0 text-alfa"
                                 aria-label="Hapus riwayat tes"

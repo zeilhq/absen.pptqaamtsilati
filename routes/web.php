@@ -68,6 +68,14 @@ Route::middleware('auth')->group(function (): void {
         Route::post('attendance/pengajar', [AdminAttendanceController::class, 'storePengajar'])->name('attendance.pengajar.store');
         Route::post('attendance/holidays', [AdminAttendanceController::class, 'storeHoliday'])->name('attendance.holidays.store');
 
+        Route::get('leave-requests', [LeaveRequestController::class, 'index'])->name('leave-requests.index');
+        Route::post('leave-requests/{teacherAttendance}/decide', [LeaveRequestController::class, 'decide'])->name('leave-requests.decide');
+
+        Route::get('monitoring', [MonitoringController::class, 'index'])->name('monitoring.index');
+        Route::post('monitoring/alfa/{studentAttendance}/follow-up', [MonitoringController::class, 'followUp'])->name('monitoring.alfa.follow-up');
+        Route::post('monitoring/notes', [MonitoringController::class, 'storeNote'])->name('monitoring.notes.store');
+        Route::delete('monitoring/notes/{note}', [MonitoringController::class, 'destroyNote'])->name('monitoring.notes.destroy');
+
         Route::get('substitutions', [SubstitutionController::class, 'index'])->name('substitutions.index');
         Route::post('substitutions', [SubstitutionController::class, 'store'])->name('substitutions.store');
         Route::delete('substitutions/{teacherSubstitution}', [SubstitutionController::class, 'destroy'])->name('substitutions.destroy');
@@ -114,6 +122,7 @@ Route::middleware('auth')->group(function (): void {
         Route::post('wa-gateway/logout', [TelegramController::class, 'waLogout'])->name('wa-gateway.logout');
 
         Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::put('settings/academics/{academicGroup}/test-permissions', [SettingsController::class, 'updateTestPermissions'])->name('settings.academics.test-permissions');
         Route::get('account', [SupervisorAccountController::class, 'index'])->name('account.index');
         Route::put('account/profile', [SupervisorAccountController::class, 'updateProfile'])->name('account.profile');
         Route::put('account/password', [SupervisorAccountController::class, 'updatePassword'])->name('account.password');
@@ -136,8 +145,13 @@ Route::middleware('auth')->group(function (): void {
         Route::post('leave-requests/{teacherAttendance}/decide', [LeaveRequestController::class, 'decide'])->name('leave-requests.decide');
 
         Route::get('monitoring', [MonitoringController::class, 'index'])->name('monitoring.index');
+        Route::post('monitoring/alfa/{studentAttendance}/follow-up', [MonitoringController::class, 'followUp'])->name('monitoring.alfa.follow-up');
         Route::post('monitoring/notes', [MonitoringController::class, 'storeNote'])->name('monitoring.notes.store');
         Route::delete('monitoring/notes/{note}', [MonitoringController::class, 'destroyNote'])->name('monitoring.notes.destroy');
+
+        Route::get('tests', [TestController::class, 'index'])->name('tests.index');
+        Route::post('tests', [TestController::class, 'store'])->name('tests.store');
+        Route::delete('tests/{test}', [TestController::class, 'destroy'])->name('tests.destroy');
 
         Route::get('wa-logs', [WaLogController::class, 'index'])->name('wa-logs.index');
         Route::post('wa-logs/{log}/retry', [WaLogController::class, 'retry'])->name('wa-logs.retry');
@@ -169,6 +183,10 @@ Route::middleware('auth')->group(function (): void {
         Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store');
         Route::get('teacher-monitoring', [AkademikMonitoringController::class, 'teachers'])->name('teacher-monitoring.index');
         Route::get('student-monitoring', [GroupController::class, 'index'])->name('student-monitoring.index');
+        Route::get('monitoring', [MonitoringController::class, 'index'])->name('monitoring.index');
+        Route::get('tests', [TestController::class, 'index'])->name('tests.index');
+        Route::post('tests', [TestController::class, 'store'])->name('tests.store');
+        Route::delete('tests/{test}', [TestController::class, 'destroy'])->name('tests.destroy');
         Route::get('reports', [AkademikReportController::class, 'index'])->name('reports.index');
         Route::get('promotions', [PromotionController::class, 'index'])->name('promotions.index');
         Route::put('promotions/{student}', [PromotionController::class, 'update'])->name('promotions.update');
@@ -183,6 +201,8 @@ Route::middleware('auth')->group(function (): void {
         Route::get('student-attendance', [StudentAttendanceController::class, 'index'])->name('student-attendance.index');
         Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store');
         Route::get('reports', [PengajarReportController::class, 'index'])->name('reports.index');
+        Route::get('tests', [TestController::class, 'index'])->name('tests.index');
+        Route::post('tests', [TestController::class, 'store'])->name('tests.store');
         Route::get('students', [StudentController::class, 'index'])->name('students.index');
         Route::get('account', [SupervisorAccountController::class, 'index'])->name('account.index');
         Route::put('account/profile', [SupervisorAccountController::class, 'updateProfile'])->name('account.profile');
