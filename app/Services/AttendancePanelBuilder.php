@@ -206,7 +206,17 @@ final class AttendancePanelBuilder
         $teacherModels->loadMissing('academicGroups:id');
 
         $memberIds = $academicId
-            ? AcademicGroup::query()->find($academicId)?->teachers()->pluck('users.id')->map(fn ($id): int => (int) $id)->all() ?? []
+            ? TeachingGroup::query()
+                ->where('academic_group_id', $academicId)
+                ->with(['teacher:id', 'teachers:id'])
+                ->get()
+                ->flatMap(fn (TeachingGroup $group): array => [
+                    ...($group->teacher ? [(int) $group->teacher->id] : []),
+                    ...$group->teachers->map(fn (User $teacher): int => (int) $teacher->id)->all(),
+                ])
+                ->unique()
+                ->values()
+                ->all()
             : [];
 
         $filteredRows = collect($allRows)
@@ -319,12 +329,17 @@ final class AttendancePanelBuilder
             ])->all();
 
         $teachersQuery = User::query()
-            ->where('role', UserRole::Pengajar)
             ->where('is_active', true)
             ->orderBy('name');
 
         if ($academicId !== null) {
             $teachersQuery->whereIn('id', $allowedTeacherIds ?: [0]);
+        } else {
+            $teachersQuery->where(function ($query): void {
+                $query->where('role', UserRole::Pengajar)
+                    ->orWhereHas('teachingGroups')
+                    ->orWhereHas('teachingGroupsViaPivot');
+            });
         }
 
         $props = [
@@ -361,6 +376,8 @@ final class AttendancePanelBuilder
             $allowedIds = array_values(array_unique(array_map('intval', [
                 ...$user->academicGroupIds(),
                 ...$user->ledAcademicGroups()->pluck('id')->all(),
+                ...TeachingGroup::query()->where('teacher_id', $user->id)->whereNotNull('academic_group_id')->pluck('academic_group_id')->all(),
+                ...TeachingGroup::query()->whereHas('teachers', fn ($q) => $q->where('users.id', $user->id))->whereNotNull('academic_group_id')->pluck('academic_group_id')->all(),
             ])));
             $props['academics'] = AcademicGroup::query()
                 ->whereIn('id', $allowedIds ?: [0])

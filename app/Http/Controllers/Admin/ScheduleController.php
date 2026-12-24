@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Admin;
 use App\Actions\DeleteScheduleAction;
 use App\Actions\SaveScheduleAction;
 use App\Enums\DayOfWeek;
-use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicGroup;
 use App\Models\KbmSchedule;
@@ -45,7 +44,7 @@ class ScheduleController extends Controller
                     'is_custom' => $schedule->is_custom,
                 ])->all(),
             'teachers' => User::query()
-                ->where('role', UserRole::Pengajar)
+                ->where('is_active', true)
                 ->orderBy('name')
                 ->get(['id', 'name'])
                 ->all(),

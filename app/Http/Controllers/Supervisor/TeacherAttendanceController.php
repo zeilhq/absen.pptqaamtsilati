@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Supervisor;
 use App\Actions\RecordTeacherAttendanceAction;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicGroup;
+use App\Models\TeachingGroup;
 use App\Services\AttendancePanelBuilder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,8 @@ class TeacherAttendanceController extends Controller
             ? array_values(array_unique(array_map('intval', [
                 ...$user->academicGroupIds(),
                 ...$user->ledAcademicGroups()->pluck('id')->all(),
+                ...TeachingGroup::query()->where('teacher_id', $user->id)->whereNotNull('academic_group_id')->pluck('academic_group_id')->all(),
+                ...TeachingGroup::query()->whereHas('teachers', fn ($q) => $q->where('users.id', $user->id))->whereNotNull('academic_group_id')->pluck('academic_group_id')->all(),
             ])))
             : AcademicGroup::query()->pluck('id')->map(fn ($id): int => (int) $id)->all();
 

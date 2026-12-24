@@ -77,6 +77,14 @@ class User extends Authenticatable
     }
 
     /**
+     * @return BelongsToMany<TeachingGroup, $this>
+     */
+    public function teachingGroupsViaPivot(): BelongsToMany
+    {
+        return $this->belongsToMany(TeachingGroup::class, 'teaching_group_teachers', 'user_id', 'teaching_group_id');
+    }
+
+    /**
      * @return HasMany<TeacherAttendance, $this>
      */
     public function teacherAttendances(): HasMany

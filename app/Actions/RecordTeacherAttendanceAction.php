@@ -25,7 +25,7 @@ final class RecordTeacherAttendanceAction
         $unrecord = filter_var($input['unrecord'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         $data = Validator::make($input, [
-            'teacher_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'pengajar')],
+            'teacher_id' => ['required', 'integer', Rule::exists('users', 'id')],
             'kbm_schedule_id' => ['nullable', 'integer', 'exists:kbm_schedules,id'],
             'attendance_date' => ['required', 'date'],
             'status' => [$unrecord ? 'nullable' : 'required', Rule::in(['hadir', 'alfa', 'izin'])],

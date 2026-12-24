@@ -23,7 +23,7 @@ final class SaveScheduleAction
     public function handle(?KbmSchedule $schedule, array $data, User $actor): KbmSchedule
     {
         $validated = Validator::make($data, [
-            'teacher_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('role', 'pengajar')],
+            'teacher_id' => ['nullable', 'integer', Rule::exists('users', 'id')],
             'teaching_group_id' => ['nullable', 'integer', 'exists:teaching_groups,id'],
             'academic_group_id' => ['required', 'integer', 'exists:academic_groups,id'],
             'day_of_week' => ['required', 'integer', 'between:1,7'],

@@ -26,6 +26,9 @@ final class EffectiveSchedule
             : $teacher->teachingGroups()
                 ->whereNotNull('academic_group_id')
                 ->pluck('academic_group_id')
+                ->merge($teacher->teachingGroupsViaPivot()
+                    ->whereNotNull('academic_group_id')
+                    ->pluck('academic_group_id'))
                 ->merge($teacher->academicGroups()->pluck('academic_groups.id'))
                 ->unique()
                 ->values()
@@ -92,9 +95,16 @@ final class EffectiveSchedule
     {
         return User::query()
             ->active()
-            ->where('role', UserRole::Pengajar)
+            ->where(function ($query): void {
+                $query->where('role', UserRole::Pengajar)
+                    ->orWhereHas('teachingGroups')
+                    ->orWhereHas('teachingGroupsViaPivot');
+            })
             ->orderBy('name')
             ->get()
+            ->filter(fn (User $teacher): bool => $teacher->teachingGroups()->exists()
+                || $teacher->teachingGroupsViaPivot()->exists()
+                || $teacher->role === UserRole::Pengajar)
             ->map(fn (User $teacher): array => [
                 'teacher' => $teacher,
                 'schedules' => $this->forTeacherOnDate($teacher, $date, $academicGroupId)->values(),
