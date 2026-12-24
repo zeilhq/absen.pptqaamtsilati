@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\ApprovalStatus;
+use App\Enums\AttendanceStatus;
 use App\Enums\UserRole;
 use App\Models\AcademicGroup;
 use App\Models\KbmHoliday;
@@ -267,59 +268,9 @@ class HandleInertiaRequests extends Middleware
         }
 
         $today = now()->toDateString();
-        $todayStudentAlfaQuery = StudentAttendance::query()
-            ->where('status', 'alfa')
-            ->whereDate('attendance_date', $today);
-
-        if ($role === 'pengajar') {
-            $teacherGroupIds = $user->teachingGroups()->pluck('teaching_groups.id')->all();
-            $todayStudentAlfaQuery->whereIn('teaching_group_id', $teacherGroupIds ?: [0]);
-        } elseif ($role === 'akademik') {
-            $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
-            $allowedIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
-            $todayStudentAlfaQuery->whereHas(
-                'teachingGroup',
-                fn ($query) => $query->whereIn('academic_group_id', $allowedIds ?: [0]),
-            );
-        }
-
-        $todayStudentAlfa = $todayStudentAlfaQuery->distinct('student_id')->count('student_id');
-        $todayTeacherAlfa = TeacherAttendance::query()
-            ->where('status', 'alfa')
-            ->whereDate('attendance_date', $today)
-            ->when(
-                in_array($role, ['supervisor', 'akademik'], true),
-                fn ($query) => $query->whereIn(
-                    'teacher_id',
-                    $role === 'akademik'
-                        ? $this->academicTeacherIds($user)
-                        : User::query()->whereIn('role', [UserRole::Pengajar, UserRole::Supervisor, UserRole::Akademik])->pluck('id')->all(),
-                ),
-            )
-            ->distinct('teacher_id')
-            ->count('teacher_id');
-
-        if ($todayStudentAlfa > 0 || $todayTeacherAlfa > 0) {
-            $items[] = [
-                'key' => 'today_alfa_summary',
-                'title' => 'Alfa Hari Ini',
-                'description' => "{$todayStudentAlfa} anak alfa · {$todayTeacherAlfa} pengajar alfa.",
-                'count' => $todayStudentAlfa + $todayTeacherAlfa,
-                'href' => match ($role) {
-                    'supervisor' => '/supervisor/monitoring',
-                    'akademik' => '/akademik/monitoring',
-                    'pengajar' => '/pengajar/student-attendance',
-                    default => '/admin/students',
-                },
-                'tone' => 'alfa',
-            ];
-        }
-
-        $monthStart = now()->startOfMonth()->toDateString();
-        $monthEnd = now()->endOfMonth()->toDateString();
         $alfaStudentsQuery = StudentAttendance::query()
             ->where('status', 'alfa')
-            ->whereBetween('attendance_date', [$monthStart, $monthEnd]);
+            ->whereDate('attendance_date', $today);
 
         if ($role === 'pengajar') {
             $teacherGroupIds = $user->teachingGroups()->pluck('teaching_groups.id')->all();
@@ -327,23 +278,43 @@ class HandleInertiaRequests extends Middleware
         }
 
         $alfaStudents = $alfaStudentsQuery
-            ->select('student_id')
-            ->groupBy('student_id')
-            ->havingRaw('count(*) >= 3')
-            ->get()
-            ->count();
+            ->distinct('student_id')
+            ->count('student_id');
 
         if ($alfaStudents > 0) {
             $items[] = [
-                'key' => 'alfa_students',
-                'title' => 'Santri Sering Alfa (min. 3×)',
-                'description' => "{$alfaStudents} santri perlu pemantauan bulan ini.",
+                'key' => 'alfa_students_today',
+                'title' => 'Santri Alfa Hari Ini',
+                'description' => "{$alfaStudents} santri tercatat alfa hari ini.",
                 'count' => $alfaStudents,
                 'href' => match ($role) {
                     'supervisor' => '/supervisor/monitoring',
                     'akademik' => '/akademik/reports',
                     'pengajar' => '/pengajar/reports',
                     default => '/admin/students',
+                },
+                'tone' => 'alfa',
+            ];
+        }
+
+        $alfaTeachers = TeacherAttendance::query()
+            ->where('status', AttendanceStatus::Alfa)
+            ->whereDate('attendance_date', $today)
+            ->where('approval_status', ApprovalStatus::Approved)
+            ->distinct('teacher_id')
+            ->count('teacher_id');
+
+        if ($alfaTeachers > 0) {
+            $items[] = [
+                'key' => 'alfa_teachers_today',
+                'title' => 'Pengajar Alfa Hari Ini',
+                'description' => "{$alfaTeachers} pengajar tercatat alfa hari ini.",
+                'count' => $alfaTeachers,
+                'href' => match ($role) {
+                    'supervisor' => '/supervisor/teacher-attendance',
+                    'akademik' => '/akademik/teacher-attendance',
+                    'pengajar' => '/pengajar/dashboard',
+                    default => '/admin/attendance/pengajar',
                 },
                 'tone' => 'alfa',
             ];

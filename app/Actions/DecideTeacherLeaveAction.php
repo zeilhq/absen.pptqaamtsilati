@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Enums\ApprovalStatus;
+use App\Enums\AttendanceSource;
 use App\Enums\AttendanceStatus;
 use App\Models\TeacherAttendance;
 use App\Models\User;
@@ -31,10 +32,19 @@ final class DecideTeacherLeaveAction
 
         $attendance->update([
             'status' => $decision === ApprovalStatus::Approved->value ? AttendanceStatus::Izin : $attendance->status,
+            'source' => $attendance->source ?? AttendanceSource::AcademicRequest,
             'approval_status' => $decision,
             'approval_notes' => $notes !== '' ? $notes : null,
             'approved_by' => $approver->id,
         ]);
+
+        if ($decision === ApprovalStatus::Approved->value) {
+            $attendance->refresh();
+            $attendance->update([
+                'status' => AttendanceStatus::Izin,
+                'approval_status' => ApprovalStatus::Approved,
+            ]);
+        }
 
         $this->telegram->teacherLeaveDecided($attendance->fresh(['teacher', 'schedule', 'approver']));
 

@@ -247,6 +247,27 @@ final class AttendancePanelBuilder
             ->get();
 
         $recorded = $records->keyBy(fn (TeacherAttendance $a): string => $a->teacher_id.'|'.($a->kbm_schedule_id ?? 'none'));
+        $approvedLeaveRecords = $records
+            ->filter(fn (TeacherAttendance $a): bool => $a->source === AttendanceSource::AcademicRequest
+                && $a->approval_status === ApprovalStatus::Approved);
+
+        foreach ($filteredRows as $rowIndex => $row) {
+            $teacherId = (int) $row['teacher']->id;
+            foreach ($row['schedules'] as $scheduleIndex => $schedule) {
+                $leave = $approvedLeaveRecords->first(
+                    fn (TeacherAttendance $a): bool => $a->teacher_id === $teacherId
+                        && (
+                            $a->kbm_schedule_id === null
+                            || (int) $a->kbm_schedule_id === (int) $schedule->id
+                        )
+                        && $a->attendance_date?->toDateString() === $dateString,
+                );
+
+                if ($leave) {
+                    $recorded->put($teacherId.'|'.$schedule->id, $leave);
+                }
+            }
+        }
         $dateHolidays = KbmHoliday::query()
             ->with('schedule:id,academic_group_id,start_time,end_time')
             ->whereDate('holiday_date', $dateString)
