@@ -332,27 +332,23 @@ function previewKeys(action: PendingAction): string[] {
                                 >
                                     <span
                                         class="mt-0.5 shrink-0"
-                                        :style="{
-                                            color:
-                                                activeId === conversation.id
-                                                    ? 'var(--accent-ink)'
-                                                    : '#94a3b8',
-                                        }"
+                                        :class="
+                                            activeId === conversation.id
+                                                ? 'text-[color:var(--ink)]'
+                                                : 'text-muted'
+                                        "
                                     >
                                         <ChevronRight class="h-3.5 w-3.5" />
                                     </span>
                                     <span class="min-w-0 flex-1">
                                         <span
-                                            class="line-clamp-2 block text-xs font-semibold"
-                                            :class="
-                                                activeId === conversation.id
-                                                    ? 'text-[color:var(--accent-ink)]'
-                                                    : 'text-ink'
-                                            "
+                                            class="line-clamp-2 block text-xs font-semibold text-ink"
                                         >
                                             {{ conversation.title }}
                                         </span>
-                                        <span class="mt-0.5 block text-[10px] text-muted"
+                                        <span
+                                            class="mt-0.5 block text-[10px]"
+                                            :class="activeId === conversation.id ? 'text-[color:var(--ink)] opacity-70' : 'text-muted'"
                                             >{{ conversation.messages_count }} pesan</span
                                         >
                                     </span>
