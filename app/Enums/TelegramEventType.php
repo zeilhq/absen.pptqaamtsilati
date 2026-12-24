@@ -7,6 +7,7 @@ enum TelegramEventType: string
     case LeaveSubmitted = 'leave_submitted';
     case LeaveDecided = 'leave_decided';
     case StudentAlfa = 'student_alfa';
+    case TeacherAlfa = 'teacher_alfa';
     case KbmUnrecorded = 'kbm_unrecorded';
     case GroupChanged = 'group_changed';
     case ScheduleChanged = 'schedule_changed';
@@ -21,6 +22,7 @@ enum TelegramEventType: string
             self::LeaveSubmitted => 'Pengajuan Izin Pengajar',
             self::LeaveDecided => 'Keputusan Izin Pengajar',
             self::StudentAlfa => 'Santri Alfa',
+            self::TeacherAlfa => 'Pengajar Alfa',
             self::KbmUnrecorded => 'KBM Belum Diabsen',
             self::GroupChanged => 'Perubahan Kelompok',
             self::ScheduleChanged => 'Perubahan Jam KBM',
@@ -42,6 +44,7 @@ enum TelegramEventType: string
             self::LeaveSubmitted,
             self::LeaveDecided,
             self::StudentAlfa,
+            self::TeacherAlfa,
             self::KbmUnrecorded,
             self::GroupChanged,
             self::ScheduleChanged,

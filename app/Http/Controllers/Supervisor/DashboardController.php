@@ -57,7 +57,7 @@ class DashboardController extends Controller
             ])->all();
 
         $today = now();
-        $unrecordedToday = $unrecorded->forDate($today);
+        $unrecordedToday = $unrecorded->forDate($today, onlyPastGrace: true);
 
         $trendMode = $request->query('trend_mode') === 'monthly' ? 'monthly' : 'yearly';
         $trendYear = $request->integer('trend_year') ?: $period->year;

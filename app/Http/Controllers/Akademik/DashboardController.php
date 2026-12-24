@@ -86,7 +86,7 @@ class DashboardController extends Controller
                 'total' => (int) $row->total,
             ])->all();
 
-        $unrecordedToday = $unrecorded->forDate(now())
+        $unrecordedToday = $unrecorded->forDate(now(), onlyPastGrace: true)
             ->filter(fn (array $session): bool => in_array($session['group']->academic_group_id, $allGroupIds, true))
             ->map(fn (array $session): array => [
                 'teaching_group' => $session['group']->name,

@@ -11,6 +11,7 @@ use App\Models\StudentAttendance;
 use App\Models\SupervisorNote;
 use App\Models\TeacherAttendance;
 use App\Models\TeacherSubstitution;
+use App\Models\TeachingGroup;
 use App\Support\Period;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -87,6 +88,10 @@ class HandleInertiaRequests extends Middleware
             'hasTestInputAccess' => fn () => $user && $user->role === UserRole::Pengajar
                 ? $user->testInputAcademicGroupIds() !== []
                 : false,
+            'hasTeachingSchedule' => fn () => $user && in_array($user->role, [UserRole::Supervisor, UserRole::Akademik], true)
+                ? KbmSchedule::query()->where('teacher_id', $user->id)->exists()
+                    || TeachingGroup::query()->where('teacher_id', $user->id)->exists()
+                : false,
             'unhandledAlfaCount' => fn () => $user && in_array($user->role, [UserRole::Admin, UserRole::Supervisor, UserRole::Akademik], true)
                 ? StudentAttendance::query()
                     ->where('status', 'alfa')
@@ -121,7 +126,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'akademik' => [
                 'akademik-dashboard', 'akademik-students', 'akademik-student-attendance',
-                'akademik-leave-requests', 'akademik-teacher-monitoring', 'akademik-student-monitoring',
+                'akademik-leave-requests', 'akademik-teacher-monitoring', 'akademik-teacher-attendance', 'akademik-student-monitoring',
                 'akademik-monitoring', 'akademik-tests', 'akademik-promotions', 'akademik-reports',
                 'akademik-account',
             ],
@@ -158,7 +163,6 @@ class HandleInertiaRequests extends Middleware
 
         $schedules = KbmSchedule::query()
             ->with('academicGroup:id,name')
-            ->whereNotNull('academic_group_id')
             ->where('day_of_week', $dayOfWeek)
             ->orderBy('start_time')
             ->get();
@@ -260,6 +264,55 @@ class HandleInertiaRequests extends Middleware
                     'tone' => 'izin',
                 ];
             }
+        }
+
+        $today = now()->toDateString();
+        $todayStudentAlfaQuery = StudentAttendance::query()
+            ->where('status', 'alfa')
+            ->whereDate('attendance_date', $today);
+
+        if ($role === 'pengajar') {
+            $teacherGroupIds = $user->teachingGroups()->pluck('teaching_groups.id')->all();
+            $todayStudentAlfaQuery->whereIn('teaching_group_id', $teacherGroupIds ?: [0]);
+        } elseif ($role === 'akademik') {
+            $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
+            $allowedIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
+            $todayStudentAlfaQuery->whereHas(
+                'teachingGroup',
+                fn ($query) => $query->whereIn('academic_group_id', $allowedIds ?: [0]),
+            );
+        }
+
+        $todayStudentAlfa = $todayStudentAlfaQuery->distinct('student_id')->count('student_id');
+        $todayTeacherAlfa = TeacherAttendance::query()
+            ->where('status', 'alfa')
+            ->whereDate('attendance_date', $today)
+            ->when(
+                in_array($role, ['supervisor', 'akademik'], true),
+                fn ($query) => $query->whereIn(
+                    'teacher_id',
+                    $role === 'akademik'
+                        ? $this->academicTeacherIds($user)
+                        : User::query()->whereIn('role', [UserRole::Pengajar, UserRole::Supervisor, UserRole::Akademik])->pluck('id')->all(),
+                ),
+            )
+            ->distinct('teacher_id')
+            ->count('teacher_id');
+
+        if ($todayStudentAlfa > 0 || $todayTeacherAlfa > 0) {
+            $items[] = [
+                'key' => 'today_alfa_summary',
+                'title' => 'Alfa Hari Ini',
+                'description' => "{$todayStudentAlfa} anak alfa · {$todayTeacherAlfa} pengajar alfa.",
+                'count' => $todayStudentAlfa + $todayTeacherAlfa,
+                'href' => match ($role) {
+                    'supervisor' => '/supervisor/monitoring',
+                    'akademik' => '/akademik/monitoring',
+                    'pengajar' => '/pengajar/student-attendance',
+                    default => '/admin/students',
+                },
+                'tone' => 'alfa',
+            ];
         }
 
         $monthStart = now()->startOfMonth()->toDateString();

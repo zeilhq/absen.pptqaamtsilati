@@ -39,8 +39,7 @@ final class UnrecordedSessions
 
             foreach ($this->effective->forTeacherOnDate($teacher, $date, $group->academic_group_id) as $schedule) {
                 if ($onlyPastGrace) {
-                    $endsAt = CarbonImmutable::parse($date->toDateString().' '.$schedule->end_time)
-                        ->addMinutes((int) config('services.whatsapp.unrecorded.grace_minutes', 15));
+                    $endsAt = CarbonImmutable::parse($date->toDateString().' '.$schedule->end_time);
 
                     if (now()->lt($endsAt)) {
                         continue;

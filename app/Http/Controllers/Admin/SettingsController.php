@@ -36,6 +36,7 @@ class SettingsController extends Controller
             'akademik-student-attendance' => 'Absensi Santri',
             'akademik-leave-requests' => 'Input Izin Pengajar',
             'akademik-teacher-monitoring' => 'Absen Pengajar',
+            'akademik-teacher-attendance' => 'Input Absen Pengajar',
             'akademik-student-monitoring' => 'Monitor Santri',
             'akademik-monitoring' => 'Pemantauan',
             'akademik-tests' => 'Hasil Tes',

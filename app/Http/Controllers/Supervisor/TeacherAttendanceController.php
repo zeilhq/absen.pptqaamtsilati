@@ -15,12 +15,26 @@ class TeacherAttendanceController extends Controller
 {
     public function index(Request $request, AttendancePanelBuilder $panel): Response
     {
-        $academicId = $request->integer('academic_group_id')
-            ?: AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->value('id');
+        $user = $request->user();
+        $allowedIds = in_array($user->role->value, ['supervisor', 'akademik'], true)
+            ? array_values(array_unique(array_map('intval', [
+                ...$user->academicGroupIds(),
+                ...$user->ledAcademicGroups()->pluck('id')->all(),
+            ])))
+            : AcademicGroup::query()->pluck('id')->map(fn ($id): int => (int) $id)->all();
+
+        $requestedId = $request->integer('academic_group_id') ?: null;
+        $academicId = $requestedId && in_array($requestedId, $allowedIds, true)
+            ? $requestedId
+            : (AcademicGroup::query()
+                ->whereIn('id', $allowedIds ?: [0])
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->value('id'));
 
         return Inertia::render(
             'supervisor/TeacherAttendance',
-            $panel->teacherPanel($request, $request->user(), $academicId ? (int) $academicId : null),
+            $panel->teacherPanel($request, $user, $academicId ? (int) $academicId : null),
         );
     }
 

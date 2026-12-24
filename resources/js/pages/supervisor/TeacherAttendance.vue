@@ -5,8 +5,6 @@ import {
     AlertCircle,
     CalendarDays,
     Check,
-    ChevronUp,
-    Clock,
     GraduationCap,
     Loader2,
     UserCheck,
@@ -14,11 +12,10 @@ import {
 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import SlidingTabs from '@/components/SlidingTabs.vue';
-import StatusChip from '@/components/StatusChip.vue';
-import { approvalChip } from '@/lib/status';
 import { todayString } from '@/lib/format';
 import adminAttendanceRoutes from '@/routes/admin/attendance';
 import supervisorRoutes from '@/routes/supervisor';
+import akademikRoutes from '@/routes/akademik';
 
 interface ScheduleRecord {
     id: number;
@@ -94,7 +91,6 @@ const selectedHolidayLabel = computed(() => {
 
 const busyKey = ref<string | null>(null);
 const error = ref('');
-const historyOpen = ref(false);
 const selectedTime = ref<string>('');
 
 const scheduleTabs = computed(() => {
@@ -122,22 +118,33 @@ watch(
 );
 
 const filteredRows = computed(() => {
-    if (!selectedTime.value) {
-        return props.rows;
-    }
-
-    return props.rows
+    const rows = !selectedTime.value
+        ? props.rows
+        : props.rows
         .map((row) => ({
             teacher: row.teacher,
             schedules: row.schedules.filter((s) => s.time === selectedTime.value),
         }))
         .filter((row) => row.schedules.length > 0);
+
+    return [...rows].sort((a, b) => {
+        const aRecorded = a.schedules.every((schedule) => schedule.record !== null);
+        const bRecorded = b.schedules.every((schedule) => schedule.record !== null);
+
+        if (aRecorded === bRecorded) {
+            return a.teacher.name.localeCompare(b.teacher.name);
+        }
+
+        return aRecorded ? 1 : -1;
+    });
 });
 
 const storeUrl = computed(() =>
     props.role === 'admin'
         ? adminAttendanceRoutes.pengajar.store.url()
-        : supervisorRoutes.teacherAttendance.store.url(),
+        : props.role === 'akademik'
+          ? akademikRoutes.teacherAttendance.store.url()
+          : supervisorRoutes.teacherAttendance.store.url(),
 );
 
 function applyFilters(next: { date?: string; academic?: number | null }) {
@@ -503,122 +510,6 @@ const buttons: Array<{ value: 'hadir' | 'izin' | 'alfa'; label: string }> = [
                 </div>
             </section>
 
-            <!-- Solid garage-door drawer aligned inside content box (no heavy shadow, never overlaps sidebar) -->
-            <section
-                class="sticky bottom-0 z-10 mt-4 overflow-hidden rounded-t-[16px] border border-b-0 border-line bg-surface"
-            >
-                <button
-                    type="button"
-                    class="flex h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 text-left transition-colors hover:bg-[color:var(--surface-2)] sm:px-5"
-                    :aria-expanded="historyOpen"
-                    @click="historyOpen = !historyOpen"
-                >
-                    <div class="flex min-w-0 items-center gap-2.5">
-                        <Clock class="h-4 w-4 shrink-0 text-izin" />
-                        <span
-                            class="truncate font-display text-sm font-bold text-ink sm:text-[15px]"
-                        >
-                            Riwayat Absen Hari Ini
-                        </span>
-                        <span class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]">
-                            {{ records.length }} catatan
-                        </span>
-                    </div>
-                    <div class="flex shrink-0 items-center gap-2">
-                        <span class="hidden text-xs text-muted sm:inline">
-                            {{ historyOpen ? 'Tutup' : 'Lihat & ubah' }}
-                        </span>
-                        <ChevronUp
-                            class="h-4 w-4 text-muted transition-transform duration-300"
-                            :class="{ 'rotate-180': historyOpen }"
-                        />
-                    </div>
-                </button>
-
-                <div
-                    class="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                    :class="historyOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
-                >
-                    <div class="overflow-hidden">
-                        <div
-                            class="max-h-[55dvh] overflow-y-auto border-t border-line px-4 pt-3 pb-4 sm:px-5"
-                        >
-                            <div
-                                v-if="records.length === 0"
-                                class="py-10 text-center text-xs text-muted"
-                            >
-                                Belum ada riwayat absen pengajar pada tanggal ini.
-                            </div>
-
-                            <div v-else class="table-wrap">
-                                <table class="table">
-                                    <thead>
-                                        <tr>
-                                            <th>Pengajar</th>
-                                            <th>Jam KBM</th>
-                                            <th>Status</th>
-                                            <th>ACC</th>
-                                            <th>Diinput oleh</th>
-                                            <th class="text-right">Ubah Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr v-for="rec in records" :key="rec.id">
-                                            <td class="font-semibold text-ink">
-                                                {{ rec.teacher ?? '—' }}
-                                                <p
-                                                    v-if="rec.reason"
-                                                    class="mt-0.5 text-[11px] font-normal text-muted"
-                                                >
-                                                    {{ rec.reason }}
-                                                </p>
-                                            </td>
-                                            <td class="mono text-xs text-muted">
-                                                {{ rec.time ?? '—' }}
-                                            </td>
-                                            <td><StatusChip :status="rec.status" /></td>
-                                            <td>
-                                                <span
-                                                    class="chip !text-[10px]"
-                                                    :class="approvalChip(rec.approval_status)"
-                                                >
-                                                    {{ rec.approval_label }}
-                                                </span>
-                                            </td>
-                                            <td class="text-xs text-muted">
-                                                {{ rec.inputter ?? '—' }}
-                                            </td>
-                                            <td>
-                                                <div class="flex justify-end gap-1">
-                                                    <button
-                                                        v-for="btn in buttons"
-                                                        :key="`edit-${rec.id}-${btn.value}`"
-                                                        type="button"
-                                                        class="inline-flex h-7 cursor-pointer items-center justify-center rounded-[7px] border px-2.5 text-[11px] font-semibold transition-all active:scale-95 disabled:opacity-60"
-                                                        :class="buttonClass(rec.status, btn.value)"
-                                                        :disabled="busyKey !== null"
-                                                        @click="
-                                                            quickRecord(
-                                                                rec.teacher_id,
-                                                                rec.kbm_schedule_id,
-                                                                btn.value,
-                                                                rec.reason,
-                                                                rec.status,
-                                                            )
-                                                        "
-                                                    >
-                                                        {{ btn.label }}
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
         </div>
     </AppShell>
 </template>

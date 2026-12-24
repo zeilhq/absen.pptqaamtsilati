@@ -205,33 +205,28 @@ final class AttendancePanelBuilder
         $teacherModels = new EloquentCollection(array_map(fn (array $row): User => $row['teacher'], $allRows));
         $teacherModels->loadMissing('academicGroups:id');
 
-        $filteredRows = collect($allRows)->filter(function (array $row) use ($academicId): bool {
-            if (! $academicId) {
-                return true;
-            }
+        $memberIds = $academicId
+            ? AcademicGroup::query()->find($academicId)?->teachers()->pluck('users.id')->map(fn ($id): int => (int) $id)->all() ?? []
+            : [];
 
-            /** @var User $teacher */
-            $teacher = $row['teacher'];
-            $inAcademic = $teacher->academicGroups->contains('id', $academicId);
-            $hasAcademicSchedule = $row['schedules']->contains(fn (KbmSchedule $s): bool => $s->academic_group_id === $academicId);
+        $filteredRows = collect($allRows)
+            ->filter(fn (array $row): bool => ! $academicId || in_array((int) $row['teacher']->id, $memberIds, true))
+            ->map(function (array $row) use ($academicId): array {
+                if ($academicId) {
+                    $schedules = $row['schedules']
+                        ->filter(fn (KbmSchedule $s): bool => $s->academic_group_id === $academicId)
+                        ->unique(fn (KbmSchedule $s): string => substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5))
+                        ->sortBy('start_time')
+                        ->values();
+                } else {
+                    $schedules = $row['schedules'];
+                }
 
-            return $inAcademic || $hasAcademicSchedule;
-        })->map(function (array $row) use ($academicId): array {
-            if ($academicId) {
-                $schedules = $row['schedules']
-                    ->filter(fn (KbmSchedule $s): bool => $s->academic_group_id === $academicId)
-                    ->unique(fn (KbmSchedule $s): string => substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5))
-                    ->sortBy('start_time')
-                    ->values();
-            } else {
-                $schedules = $row['schedules'];
-            }
-
-            return [
-                'teacher' => $row['teacher'],
-                'schedules' => $schedules,
-            ];
-        })->values();
+                return [
+                    'teacher' => $row['teacher'],
+                    'schedules' => $schedules,
+                ];
+            })->values();
 
         $allowedTeacherIds = $filteredRows->map(fn (array $row): int => $row['teacher']->id)->all();
 
@@ -341,6 +336,18 @@ final class AttendancePanelBuilder
         ];
 
         $props['academics'] = AcademicGroup::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])->all();
+        if (in_array($user->role, [UserRole::Supervisor, UserRole::Akademik], true)) {
+            $allowedIds = array_values(array_unique(array_map('intval', [
+                ...$user->academicGroupIds(),
+                ...$user->ledAcademicGroups()->pluck('id')->all(),
+            ])));
+            $props['academics'] = AcademicGroup::query()
+                ->whereIn('id', $allowedIds ?: [0])
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'name'])
+                ->all();
+        }
         $props['selectedAcademicId'] = $academicId;
 
         return $props;

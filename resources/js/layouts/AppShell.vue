@@ -121,8 +121,40 @@ const notifications = computed<NotificationItem[]>(
         ).notifications ?? [],
 );
 
+const kbmSchedulesForNotification = computed<TodayKbmSlot[]>(
+    () => (page.props as { todayKbmSchedules?: TodayKbmSlot[] }).todayKbmSchedules ?? [],
+);
+const kbmNotification = computed<NotificationItem | null>(() => {
+    const hh = String(now.value.getHours()).padStart(2, '0');
+    const mm = String(now.value.getMinutes()).padStart(2, '0');
+    const current = `${hh}:${mm}`;
+    const activeSchedules = kbmSchedulesForNotification.value.filter(
+        (slot) => !slot.is_holiday && slot.start <= current && current < slot.end,
+    );
+
+    if (activeSchedules.length === 0) {
+        return null;
+    }
+
+    return {
+        key: 'today_kbm',
+        title: 'Sesi KBM Sedang Berlangsung',
+        description: activeSchedules
+            .map((slot) => `${slot.label} ${slot.academic} (${slot.start}–${slot.end})`)
+            .join(' · '),
+        count: activeSchedules.length,
+        href: null,
+        tone: 'hadir',
+    };
+});
+const displayedNotifications = computed<NotificationItem[]>(() =>
+    kbmNotification.value
+        ? [kbmNotification.value, ...notifications.value]
+        : notifications.value,
+);
+
 const totalNotificationCount = computed(() =>
-    notifications.value.reduce((sum, item) => sum + item.count, 0),
+    displayedNotifications.value.reduce((sum, item) => sum + item.count, 0),
 );
 const pendingLeaveCount = computed(
     () => notifications.value.find((n) => n.key === 'pending_leaves')?.count ?? 0,
@@ -174,6 +206,10 @@ const hasActiveSubstitution = computed<boolean>(() =>
 
 const hasTestInputAccess = computed<boolean>(() =>
     Boolean((page.props as { hasTestInputAccess?: boolean }).hasTestInputAccess),
+);
+
+const hasTeachingSchedule = computed<boolean>(() =>
+    Boolean((page.props as { hasTeachingSchedule?: boolean }).hasTeachingSchedule),
 );
 
 const allowedMenuKeys = computed<string[]>(
@@ -491,6 +527,16 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     href: '/akademik/teacher-monitoring',
                     icon: UserCheck,
                 },
+                ...(hasTeachingSchedule.value
+                    ? [
+                          {
+                              key: 'akademik-teacher-attendance',
+                              label: 'Input Absen Pengajar',
+                              href: '/akademik/teacher-attendance',
+                              icon: UserCheck,
+                          },
+                      ]
+                    : []),
                 {
                     key: 'akademik-student-monitoring',
                     label: 'Monitor Santri',
@@ -584,7 +630,16 @@ const navGroups = computed<NavGroup[]>(() =>
     (navGroupsByRole.value[role.value] ?? [])
         .map((group) => ({
             ...group,
-            items: group.items.filter(isMenuAllowed),
+            items: group.items
+                .filter(isMenuAllowed)
+                .filter(
+                    (item) =>
+                        !(
+                            role.value === 'supervisor' &&
+                            item.key === 'supervisor-teacher-attendance' &&
+                            !hasTeachingSchedule.value
+                        ),
+                ),
         }))
         .filter((group) => group.items.length > 0),
 );
@@ -805,7 +860,6 @@ interface TodayKbmSlot {
 const todayKbmSchedules = computed<TodayKbmSlot[]>(
     () => (page.props as { todayKbmSchedules?: TodayKbmSlot[] }).todayKbmSchedules ?? [],
 );
-const kbmOpen = ref(false);
 
 const currentKbmBanner = computed(() => {
     const hh = String(now.value.getHours()).padStart(2, '0');
@@ -1324,110 +1378,6 @@ try {
                             </div>
                         </div>
 
-                        <!-- Live KBM status badge next to clock & calendar -->
-                        <div class="relative shrink-0">
-                            <button
-                                type="button"
-                                class="flex h-[40px] shrink-0 cursor-pointer items-center gap-2 rounded-[10px] border px-3 text-xs font-bold transition-all sm:h-[42px]"
-                                :class="
-                                    currentKbmBanner.tone === 'active'
-                                        ? 'border-hadir/45 bg-hadir-soft text-hadir-ink'
-                                        : currentKbmBanner.tone === 'holiday'
-                                          ? 'border-izin/45 bg-izin-soft text-izin-ink'
-                                          : 'border-line bg-surface text-muted opacity-65 hover:opacity-100'
-                                "
-                                :title="`${currentKbmBanner.title}: ${currentKbmBanner.detail} (${currentKbmBanner.sub})`"
-                                :aria-expanded="kbmOpen"
-                                aria-label="Status KBM saat ini"
-                                @click="kbmOpen = !kbmOpen"
-                            >
-                                <span
-                                    class="h-2 w-2 shrink-0 rounded-full"
-                                    :class="
-                                        currentKbmBanner.tone === 'active'
-                                            ? 'animate-pulse bg-hadir'
-                                            : currentKbmBanner.tone === 'holiday'
-                                              ? 'bg-izin'
-                                              : 'bg-[color:var(--muted)]/50'
-                                    "
-                                />
-                                <span>{{
-                                    currentKbmBanner.tone === 'holiday' ? 'KBM Libur' : 'KBM'
-                                }}</span>
-                            </button>
-
-                            <div
-                                v-if="kbmOpen"
-                                class="fixed inset-0 z-40"
-                                @click="kbmOpen = false"
-                            />
-                            <div
-                                v-if="kbmOpen"
-                                class="anim-rise absolute left-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-[color:var(--surface)] shadow-xl"
-                            >
-                                <div
-                                    class="flex items-center justify-between border-b border-line px-4 py-3"
-                                >
-                                    <p class="text-xs font-bold text-ink">
-                                        {{ currentKbmBanner.title }}
-                                    </p>
-                                    <span class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]">
-                                        {{ currentKbmBanner.items.length }} KBM
-                                    </span>
-                                </div>
-
-                                <div
-                                    v-if="currentKbmBanner.items.length === 0"
-                                    class="px-4 py-6 text-center text-xs text-muted"
-                                >
-                                    Tidak ada jadwal KBM hari ini.
-                                </div>
-                                <ul
-                                    v-else
-                                    class="max-h-72 divide-y divide-[color:var(--line)] overflow-y-auto"
-                                >
-                                    <li
-                                        v-for="(slot, idx) in currentKbmBanner.items"
-                                        :key="`${slot.academic}-${slot.label}-${idx}`"
-                                        class="flex items-start justify-between gap-3 px-4 py-2.5"
-                                    >
-                                        <div class="min-w-0">
-                                            <p class="text-xs font-bold text-ink">
-                                                {{ slot.label }} · {{ slot.academic }}
-                                            </p>
-                                            <p class="mono mt-0.5 text-[11px] text-muted">
-                                                {{ slot.start }}–{{ slot.end }} WIB
-                                            </p>
-                                            <p
-                                                v-if="slot.is_holiday && slot.holiday_reason"
-                                                class="mt-0.5 text-[11px] text-izin-ink"
-                                            >
-                                                Libur: {{ slot.holiday_reason }}
-                                            </p>
-                                        </div>
-                                        <span
-                                            class="chip shrink-0 !px-2 !py-0.5 !text-[10px] font-bold"
-                                            :class="
-                                                slot.is_holiday
-                                                    ? 'chip-izin'
-                                                    : currentKbmBanner.tone === 'active'
-                                                      ? 'chip-hadir'
-                                                      : 'chip-neutral'
-                                            "
-                                        >
-                                            {{
-                                                slot.is_holiday
-                                                    ? 'Libur'
-                                                    : currentKbmBanner.tone === 'active'
-                                                      ? 'Berlangsung'
-                                                      : 'Jadwal'
-                                            }}
-                                        </span>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-
                         <div class="hidden flex-1 sm:block" />
 
                         <div class="ml-auto flex shrink-0 items-center gap-2">
@@ -1444,6 +1394,7 @@ try {
                                 <button
                                     type="button"
                                     class="btn btn-outline btn-icon btn-motion relative !h-[40px] !w-[40px] !rounded-[10px]"
+                                    :class="kbmNotification ? 'border-hadir/45 bg-hadir-soft text-hadir-ink' : ''"
                                     title="Notifikasi"
                                     aria-label="Notifikasi"
                                     @click="notifOpen = !notifOpen"
@@ -1476,11 +1427,11 @@ try {
                                         <span
                                             class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]"
                                         >
-                                            {{ notifications.length }} hal
+                                            {{ displayedNotifications.length }} hal
                                         </span>
                                     </div>
                                     <div
-                                        v-if="notifications.length === 0"
+                                        v-if="displayedNotifications.length === 0"
                                         class="px-4 py-8 text-center text-xs text-muted"
                                     >
                                         Semua beres, tidak ada pemberitahuan baru.
@@ -1489,9 +1440,25 @@ try {
                                         v-else
                                         class="max-h-96 divide-y divide-[color:var(--line)] overflow-y-auto"
                                     >
-                                        <li v-for="item in notifications" :key="item.key">
+                                        <li v-for="item in displayedNotifications" :key="item.key">
+                                            <div
+                                                v-if="item.key === 'today_kbm'"
+                                                class="flex items-start justify-between gap-3 bg-hadir-soft px-4 py-3"
+                                            >
+                                                <div class="min-w-0 flex-1">
+                                                    <p class="text-xs font-bold text-hadir-ink">
+                                                        {{ item.title }}
+                                                    </p>
+                                                    <p class="mt-0.5 text-[11px] text-hadir-ink">
+                                                        {{ item.description }}
+                                                    </p>
+                                                </div>
+                                                <span class="chip chip-hadir shrink-0 !px-2 !py-0.5 !text-[10px]">
+                                                    {{ item.count }} aktif
+                                                </span>
+                                            </div>
                                             <button
-                                                v-if="item.modal"
+                                                v-else-if="item.modal"
                                                 type="button"
                                                 class="flex w-full cursor-pointer items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[color:var(--surface-2)]"
                                                 @click="openNotificationModal(item)"

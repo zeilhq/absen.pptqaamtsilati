@@ -160,6 +160,25 @@ final class TelegramNotifier
         );
     }
 
+    public function teacherAlfa(TeacherAttendance $attendance): void
+    {
+        $attendance->loadMissing(['teacher', 'schedule']);
+
+        $schedule = Fmt::schedule($attendance->attendance_date, $attendance->schedule);
+        $html = '<b>Pengajar Tercatat Alfa</b>'."\n"
+            .'Pengajar: '.e($attendance->teacher?->name ?? '-')."\n"
+            .'Jadwal: '.e($schedule)."\n"
+            .'Catatan: '.e($attendance->reason);
+
+        $this->notify(
+            TelegramEventType::TeacherAlfa,
+            "teacher_alfa:{$attendance->id}",
+            $html,
+            ['digest_line' => e($attendance->teacher?->name ?? '-').' alfa — '.e($schedule)],
+            $attendance,
+        );
+    }
+
     public function kbmNotRecorded(KbmSchedule $schedule, TeachingGroup $group, User $teacher, CarbonInterface $date): void
     {
         $scheduleText = Fmt::schedule($date, $schedule);

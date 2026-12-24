@@ -182,6 +182,8 @@ Route::middleware('auth')->group(function (): void {
         Route::get('dashboard', AkademikDashboardController::class)->name('dashboard');
         Route::get('leave-requests', [TeacherLeaveController::class, 'index'])->name('leave-requests.index');
         Route::post('leave-requests', [TeacherLeaveController::class, 'store'])->name('leave-requests.store');
+        Route::get('teacher-attendance', [TeacherAttendanceController::class, 'index'])->name('teacher-attendance.index');
+        Route::post('teacher-attendance', [TeacherAttendanceController::class, 'store'])->name('teacher-attendance.store');
         Route::get('student-attendance', [StudentAttendanceController::class, 'index'])->name('student-attendance.index');
         Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store');
         Route::get('teacher-monitoring', [AkademikMonitoringController::class, 'teachers'])->name('teacher-monitoring.index');

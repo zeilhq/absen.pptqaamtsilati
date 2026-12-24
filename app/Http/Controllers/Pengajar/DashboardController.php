@@ -48,7 +48,7 @@ class DashboardController extends Controller
             ])->all();
 
         $today = now();
-        $unrecordedToday = $unrecorded->forDate($today)
+        $unrecordedToday = $unrecorded->forDate($today, onlyPastGrace: true)
             ->filter(fn (array $session): bool => $session['teacher']->id === $user->id)
             ->map(fn (array $session): array => [
                 'teaching_group' => $session['group']->name,

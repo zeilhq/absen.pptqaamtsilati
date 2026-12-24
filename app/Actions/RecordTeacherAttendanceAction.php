@@ -6,12 +6,15 @@ use App\Enums\ApprovalStatus;
 use App\Enums\AttendanceSource;
 use App\Models\TeacherAttendance;
 use App\Models\User;
+use App\Services\Telegram\TelegramNotifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 final class RecordTeacherAttendanceAction
 {
+    public function __construct(private TelegramNotifier $telegram) {}
+
     /**
      * Validate and store an immediately approved teacher attendance record.
      *
@@ -69,11 +72,14 @@ final class RecordTeacherAttendanceAction
         if ($attendance && $attendance->source === AttendanceSource::SupervisorInput) {
             $attendance->update($values);
             $attendance->refresh();
+            if ($attendance->status->value === 'alfa') {
+                $this->telegram->teacherAlfa($attendance);
+            }
 
             return $attendance;
         }
 
-        return TeacherAttendance::query()->updateOrCreate(
+        $record = TeacherAttendance::query()->updateOrCreate(
             [
                 'teacher_id' => $data['teacher_id'],
                 'kbm_schedule_id' => $scheduleId,
@@ -81,5 +87,11 @@ final class RecordTeacherAttendanceAction
             ],
             $values,
         );
+
+        if ($record->status->value === 'alfa') {
+            $this->telegram->teacherAlfa($record);
+        }
+
+        return $record;
     }
 }

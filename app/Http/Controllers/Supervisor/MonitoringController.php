@@ -57,7 +57,7 @@ class MonitoringController extends Controller
                 'followed_up_at' => $a->followed_up_at?->toIso8601String(),
             ])->all();
 
-        $unrecordedRows = $unrecorded->forDate($date)
+        $unrecordedRows = $unrecorded->forDate($date, onlyPastGrace: true)
             ->when(
                 $allowedAcademicIds !== null,
                 fn ($collection) => $collection->filter(
