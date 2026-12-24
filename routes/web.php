@@ -131,6 +131,7 @@ Route::middleware('auth')->group(function (): void {
 
         Route::get('ai-agent', [AiAgentController::class, 'index'])->name('ai-agent.index');
         Route::post('ai-agent/chat', [AiAgentController::class, 'chat'])->middleware('throttle:20,1')->name('ai-agent.chat');
+        Route::delete('ai-agent/conversations/{conversation}', [AiAgentController::class, 'destroy'])->name('ai-agent.conversations.destroy');
         Route::post('ai-agent/actions/{action}/confirm', [AiAgentController::class, 'confirm'])->name('ai-agent.confirm');
         Route::post('ai-agent/actions/{action}/cancel', [AiAgentController::class, 'cancel'])->name('ai-agent.cancel');
     });

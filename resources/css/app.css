@@ -445,7 +445,8 @@ body {
 .ai-content :where(code) {
     font-family: var(--font-mono);
     font-size: 0.85em;
-    background: #f1f5f9;
+    color: var(--ink);
+    background: var(--surface-2);
     padding: 0.1rem 0.3rem;
     border-radius: 0.3rem;
 }

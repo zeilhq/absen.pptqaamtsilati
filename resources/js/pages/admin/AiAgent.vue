@@ -12,6 +12,7 @@ import {
     MessageSquarePlus,
     Send,
     ShieldAlert,
+    Trash2,
     Sparkles,
     X,
 } from 'lucide-vue-next';
@@ -210,6 +211,24 @@ function newConversation() {
     draft.value = '';
 }
 
+function deleteConversation(conversation: ConversationRow) {
+    if (!window.confirm(`Hapus sesi percakapan "${conversation.title}"? Tindakan ini tidak dapat dibatalkan.`)) {
+        return;
+    }
+
+    router.delete(`/admin/ai-agent/conversations/${conversation.id}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            conversations.value = conversations.value.filter((item) => item.id !== conversation.id);
+            if (activeId.value === conversation.id) {
+                activeId.value = null;
+                messages.value = [];
+                pending.value = [];
+            }
+        },
+    });
+}
+
 function openConversation(id: number) {
     if (id === activeId.value) {
         return;
@@ -297,44 +316,57 @@ function previewKeys(action: PendingAction): string[] {
                         Belum ada riwayat percakapan.
                     </div>
                     <ul v-else class="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto">
-                        <li v-for="conversation in conversations" :key="conversation.id">
-                            <button
-                                type="button"
-                                class="flex w-full items-start gap-2 px-3.5 py-2.5 text-left transition-colors"
+                        <li v-for="conversation in conversations" :key="conversation.id" class="group">
+                            <div
+                                class="flex items-start gap-1 px-2 py-1 transition-colors"
                                 :class="
                                     activeId === conversation.id
                                         ? 'bg-[color:var(--accent-soft)]'
                                         : 'hover:bg-[color:var(--surface-2)]'
                                 "
-                                @click="openConversation(conversation.id)"
                             >
-                                <span
-                                    class="mt-0.5 shrink-0"
-                                    :style="{
-                                        color:
-                                            activeId === conversation.id
-                                                ? 'var(--accent-ink)'
-                                                : '#94a3b8',
-                                    }"
+                                <button
+                                    type="button"
+                                    class="flex min-w-0 flex-1 items-start gap-2 px-1.5 py-1.5 text-left"
+                                    @click="openConversation(conversation.id)"
                                 >
-                                    <ChevronRight class="h-3.5 w-3.5" />
-                                </span>
-                                <span class="min-w-0 flex-1">
                                     <span
-                                        class="line-clamp-2 block text-xs font-semibold"
-                                        :class="
-                                            activeId === conversation.id
-                                                ? 'text-[color:var(--accent-ink)]'
-                                                : 'text-ink'
-                                        "
+                                        class="mt-0.5 shrink-0"
+                                        :style="{
+                                            color:
+                                                activeId === conversation.id
+                                                    ? 'var(--accent-ink)'
+                                                    : '#94a3b8',
+                                        }"
                                     >
-                                        {{ conversation.title }}
+                                        <ChevronRight class="h-3.5 w-3.5" />
                                     </span>
-                                    <span class="mt-0.5 block text-[10px] text-muted"
-                                        >{{ conversation.messages_count }} pesan</span
-                                    >
-                                </span>
-                            </button>
+                                    <span class="min-w-0 flex-1">
+                                        <span
+                                            class="line-clamp-2 block text-xs font-semibold"
+                                            :class="
+                                                activeId === conversation.id
+                                                    ? 'text-[color:var(--accent-ink)]'
+                                                    : 'text-ink'
+                                            "
+                                        >
+                                            {{ conversation.title }}
+                                        </span>
+                                        <span class="mt-0.5 block text-[10px] text-muted"
+                                            >{{ conversation.messages_count }} pesan</span
+                                        >
+                                    </span>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="mt-1 rounded-md p-1.5 text-muted opacity-70 hover:bg-alfa-soft hover:text-alfa"
+                                    :aria-label="`Hapus percakapan ${conversation.title}`"
+                                    title="Hapus sesi"
+                                    @click="deleteConversation(conversation)"
+                                >
+                                    <Trash2 class="h-3.5 w-3.5" />
+                                </button>
+                            </div>
                         </li>
                     </ul>
                 </div>
@@ -385,7 +417,7 @@ function previewKeys(action: PendingAction): string[] {
                                     v-for="(prompt, index) in quickPrompts"
                                     :key="prompt"
                                     type="button"
-                                    class="btn btn-outline btn-sm pair-item !bg-white"
+                                    class="btn btn-outline btn-sm pair-item"
                                     :style="{ '--pair-index': String(index % 2) }"
                                     :disabled="!aiEnabled || sending"
                                     @click="send(prompt)"
@@ -399,8 +431,8 @@ function previewKeys(action: PendingAction): string[] {
                             <!-- User bubble -->
                             <div v-if="message.role === 'user'" class="flex justify-end">
                                 <div
-                                    class="max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm leading-relaxed text-white shadow-sm sm:max-w-[75%]"
-                                    style="background: var(--accent)"
+                                    class="max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm leading-relaxed shadow-sm sm:max-w-[75%]"
+                                    style="background: var(--accent); color: var(--accent-ink)"
                                 >
                                     <p class="whitespace-pre-line">{{ message.content }}</p>
                                 </div>
@@ -419,7 +451,7 @@ function previewKeys(action: PendingAction): string[] {
                                 </div>
                                 <div class="min-w-0 max-w-[88%] space-y-2">
                                     <div
-                                        class="rounded-2xl rounded-tl-md border border-line bg-white px-3.5 py-2.5 text-sm leading-relaxed text-ink shadow-sm"
+                                        class="rounded-2xl rounded-tl-md border border-line bg-[color:var(--surface)] px-3.5 py-2.5 text-sm leading-relaxed text-ink shadow-sm"
                                     >
                                         <div
                                             class="ai-content"

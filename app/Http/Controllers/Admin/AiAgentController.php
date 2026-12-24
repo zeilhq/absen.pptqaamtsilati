@@ -12,6 +12,7 @@ use App\Services\Ai\AiAgentService;
 use App\Services\Ai\ToolRegistry;
 use DomainException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -152,5 +153,15 @@ class AiAgentController extends Controller
         } catch (DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    public function destroy(Request $request, AiConversation $conversation): RedirectResponse
+    {
+        abort_unless($conversation->user_id === $request->user()->id, 404);
+
+        $conversation->delete();
+
+        return redirect()->route('admin.ai-agent.index')
+            ->with('success', 'Sesi percakapan berhasil dihapus.');
     }
 }
