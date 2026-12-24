@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Enums\ApprovalStatus;
+use App\Enums\AttendanceStatus;
 use App\Models\TeacherAttendance;
 use App\Models\User;
 use App\Services\Telegram\TelegramNotifier;
@@ -29,6 +30,7 @@ final class DecideTeacherLeaveAction
         }
 
         $attendance->update([
+            'status' => $decision === ApprovalStatus::Approved->value ? AttendanceStatus::Izin : $attendance->status,
             'approval_status' => $decision,
             'approval_notes' => $notes !== '' ? $notes : null,
             'approved_by' => $approver->id,

@@ -122,6 +122,8 @@ Route::middleware('auth')->group(function (): void {
         Route::post('wa-gateway/logout', [TelegramController::class, 'waLogout'])->name('wa-gateway.logout');
 
         Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::put('settings/menu-permissions', [SettingsController::class, 'updateMenuPermissions'])->name('settings.menu-permissions');
+        Route::put('settings/users/{user}/menu-permissions', [SettingsController::class, 'updateUserMenuPermissions'])->name('settings.users.menu-permissions');
         Route::put('settings/academics/{academicGroup}/test-permissions', [SettingsController::class, 'updateTestPermissions'])->name('settings.academics.test-permissions');
         Route::get('account', [SupervisorAccountController::class, 'index'])->name('account.index');
         Route::put('account/profile', [SupervisorAccountController::class, 'updateProfile'])->name('account.profile');

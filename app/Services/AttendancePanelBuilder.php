@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Actions\RecordStudentAttendanceAction;
+use App\Enums\ApprovalStatus;
+use App\Enums\AttendanceSource;
 use App\Enums\AttendanceStatus;
 use App\Enums\DayOfWeek;
 use App\Enums\StudentStatus;
@@ -236,6 +238,10 @@ final class AttendancePanelBuilder
         $records = TeacherAttendance::query()
             ->with(['teacher:id,name', 'schedule:id,start_time,end_time,academic_group_id', 'inputter:id,name'])
             ->whereDate('attendance_date', $dateString)
+            ->where(function ($query): void {
+                $query->where('source', '!=', AttendanceSource::AcademicRequest)
+                    ->orWhere('approval_status', ApprovalStatus::Approved);
+            })
             ->when($academicId !== null, function ($query) use ($allowedTeacherIds, $academicId): void {
                 $query->where(function ($sub) use ($allowedTeacherIds, $academicId): void {
                     $sub->whereIn('teacher_id', $allowedTeacherIds ?: [0])

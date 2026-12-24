@@ -9,11 +9,50 @@ use App\Models\AcademicGroupTeacher;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class SettingsController extends Controller
 {
+    public const MENU_PERMISSIONS = [
+        'supervisor' => [
+            'supervisor-dashboard' => 'Dashboard',
+            'supervisor-students' => 'Data Anak',
+            'supervisor-teacher-attendance' => 'Absensi Pengajar',
+            'supervisor-student-attendance' => 'Absensi Santri',
+            'supervisor-leave-requests' => 'ACC Izin Pengajar',
+            'supervisor-holidays' => 'Libur KBM',
+            'supervisor-substitutions' => 'Pengganti Pengajar',
+            'supervisor-groups' => 'Kelompok',
+            'supervisor-tests' => 'Hasil Tes',
+            'supervisor-monitoring' => 'Pantauan & Koordinasi',
+            'supervisor-reports' => 'Export Laporan',
+            'supervisor-account' => 'Pengaturan Akun',
+        ],
+        'akademik' => [
+            'akademik-dashboard' => 'Dashboard',
+            'akademik-students' => 'Data Anak',
+            'akademik-student-attendance' => 'Absensi Santri',
+            'akademik-leave-requests' => 'Input Izin Pengajar',
+            'akademik-teacher-monitoring' => 'Absen Pengajar',
+            'akademik-student-monitoring' => 'Monitor Santri',
+            'akademik-monitoring' => 'Pemantauan',
+            'akademik-tests' => 'Hasil Tes',
+            'akademik-promotions' => 'Kenaikan Tingkat',
+            'akademik-reports' => 'Laporan PDF Santri',
+            'akademik-account' => 'Pengaturan Akun',
+        ],
+        'pengajar' => [
+            'pengajar-dashboard' => 'Dashboard',
+            'pengajar-students' => 'Data Anak',
+            'pengajar-student-attendance' => 'Absensi Santri',
+            'pengajar-tests' => 'Hasil Tes',
+            'pengajar-reports' => 'Laporan PDF Santri',
+            'pengajar-account' => 'Pengaturan Akun',
+        ],
+    ];
+
     public function index(): Response
     {
         $roleCounts = User::query()
@@ -77,7 +116,84 @@ class SettingsController extends Controller
                 ->get(['id', 'name'])
                 ->all(),
             'teachers' => $allTeachers->all(),
+            'menuPermissions' => [
+                'menus' => self::MENU_PERMISSIONS,
+                'roles' => collect(['supervisor', 'akademik', 'pengajar'])->mapWithKeys(function (string $role): array {
+                    $allowed = DB::table('role_menu_permissions')->where('role', $role)->pluck('allowed', 'menu_key');
+
+                    return [$role => collect(self::MENU_PERMISSIONS[$role])->map(fn (string $label, string $key): array => [
+                        'key' => $key,
+                        'label' => $label,
+                        'allowed' => $allowed->has($key) ? (bool) $allowed[$key] : true,
+                    ])->values()->all()];
+                })->all(),
+                'users' => User::query()
+                    ->whereIn('role', [UserRole::Supervisor, UserRole::Akademik, UserRole::Pengajar])
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'role'])
+                    ->map(fn (User $user): array => [
+                        'id' => $user->id,
+                        'name' => $user->name,
+                        'role' => $user->role->value,
+                        'overrides' => DB::table('user_menu_permissions')
+                            ->where('user_id', $user->id)
+                            ->pluck('allowed', 'menu_key')
+                            ->map(fn ($allowed): bool => (bool) $allowed)
+                            ->all(),
+                    ])
+                    ->all(),
+            ],
         ]);
+    }
+
+    public function updateMenuPermissions(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'role' => ['required', 'string', 'in:supervisor,akademik,pengajar'],
+            'permissions' => ['required', 'array'],
+            'permissions.*' => ['boolean'],
+        ]);
+
+        foreach ($data['permissions'] as $menuKey => $allowed) {
+            if (! array_key_exists($menuKey, self::MENU_PERMISSIONS[$data['role']])) {
+                continue;
+            }
+
+            DB::table('role_menu_permissions')->updateOrInsert(
+                ['role' => $data['role'], 'menu_key' => $menuKey],
+                ['allowed' => (bool) $allowed, 'updated_at' => now(), 'created_at' => now()],
+            );
+        }
+
+        return back()->with('success', 'Permission menu role berhasil diperbarui.');
+    }
+
+    public function updateUserMenuPermissions(Request $request, User $user): RedirectResponse
+    {
+        abort_unless(in_array($user->role, [UserRole::Supervisor, UserRole::Akademik, UserRole::Pengajar], true), 404);
+
+        $data = $request->validate([
+            'overrides' => ['present', 'array'],
+            'overrides.*' => ['nullable', 'boolean'],
+        ]);
+
+        DB::table('user_menu_permissions')->where('user_id', $user->id)->delete();
+        foreach ($data['overrides'] as $menuKey => $allowed) {
+            if (! array_key_exists($menuKey, self::MENU_PERMISSIONS[$user->role->value]) || $allowed === null) {
+                continue;
+            }
+
+            DB::table('user_menu_permissions')->insert([
+                'user_id' => $user->id,
+                'menu_key' => $menuKey,
+                'allowed' => (bool) $allowed,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return back()->with('success', "Permission menu {$user->name} berhasil diperbarui.");
     }
 
     public function updateTestPermissions(Request $request, AcademicGroup $academicGroup): RedirectResponse

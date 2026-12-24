@@ -45,12 +45,29 @@ interface RoleRow {
     description: string;
 }
 
+interface MenuPermissionItem {
+    key: string;
+    label: string;
+    allowed: boolean;
+}
+
+interface MenuPermissionUser {
+    id: number;
+    name: string;
+    role: string;
+    overrides: Record<string, boolean>;
+}
+
 const props = defineProps<{
     defaultRequirements?: RequirementItem[];
     roles: RoleRow[];
     academics: AcademicRow[];
     leaders: Array<{ id: number; name: string }>;
     teachers?: Array<{ id: number; name: string }>;
+    menuPermissions: {
+        roles: Record<string, MenuPermissionItem[]>;
+        users: MenuPermissionUser[];
+    };
 }>();
 
 /* Hijri date adjustment */
@@ -313,6 +330,32 @@ function saveTestPermissions() {
 }
 
 const offsets = [-2, -1, 0, 1, 2];
+
+const roleMenuPermissions = reactive<Record<string, Record<string, boolean>>>(
+    Object.fromEntries(
+        Object.entries(props.menuPermissions.roles).map(([role, items]) => [
+            role,
+            Object.fromEntries(items.map((item) => [item.key, item.allowed])),
+        ]),
+    ),
+);
+
+function saveRoleMenuPermissions(role: string) {
+    router.put('/admin/settings/menu-permissions', {
+        role,
+        permissions: roleMenuPermissions[role],
+    }, { preserveScroll: true });
+}
+
+function saveUserMenuPermissions(user: MenuPermissionUser) {
+    router.put(`/admin/settings/users/${user.id}/menu-permissions`, {
+        overrides: user.overrides,
+    }, { preserveScroll: true });
+}
+
+function setUserMenuOverride(user: MenuPermissionUser, key: string, event: Event) {
+    user.overrides[key] = (event.target as HTMLInputElement).checked;
+}
 </script>
 
 <template>
@@ -321,6 +364,47 @@ const offsets = [-2, -1, 0, 1, 2];
         subtitle="Kelola daftar akademik (asrama) dan penyesuaian kalender Hijriah."
         :show-period="false"
     >
+        <section class="card card-pad mb-4 space-y-4">
+            <div>
+                <h2 class="font-display flex items-center gap-2 text-base font-bold text-ink">
+                    <ShieldCheck class="h-4 w-4 text-muted" /> Permission Menu Dashboard
+                </h2>
+                <p class="mt-1 text-xs text-muted">
+                    Atur menu default per role untuk Supervisor, Akademik, dan Pengajar.
+                </p>
+            </div>
+            <div class="grid gap-4 lg:grid-cols-3">
+                <div v-for="(items, role) in props.menuPermissions.roles" :key="role" class="rounded-[12px] border border-line p-3">
+                    <div class="mb-3 flex items-center justify-between gap-2">
+                        <p class="text-sm font-bold capitalize text-ink">{{ role }}</p>
+                        <button type="button" class="btn btn-primary btn-sm" @click="saveRoleMenuPermissions(role)">Simpan</button>
+                    </div>
+                    <label v-for="item in items" :key="item.key" class="flex items-center gap-2 py-1 text-xs text-muted">
+                        <input v-model="roleMenuPermissions[role][item.key]" type="checkbox" />
+                        {{ item.label }}
+                    </label>
+                </div>
+            </div>
+            <div class="border-t border-line pt-4">
+                <p class="mb-2 text-sm font-bold text-ink">Override per akun</p>
+                <div v-for="user in props.menuPermissions.users" :key="user.id" class="mb-3 rounded-[12px] border border-line p-3">
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                        <p class="text-xs font-bold text-ink">{{ user.name }} <span class="text-muted">({{ user.role }})</span></p>
+                        <button type="button" class="btn btn-outline btn-sm" @click="saveUserMenuPermissions(user)">Simpan Override</button>
+                    </div>
+                    <div class="grid gap-1 sm:grid-cols-2">
+                        <label v-for="item in props.menuPermissions.roles[user.role]" :key="item.key" class="flex items-center gap-2 text-xs text-muted">
+                            <input
+                                :checked="user.overrides[item.key] ?? null"
+                                type="checkbox"
+                                @change="setUserMenuOverride(user, item.key, $event)"
+                            />
+                            {{ item.label }}
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </section>
         <div class="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
             <!-- Academic management -->
             <section class="card card-pad space-y-4">

@@ -13,6 +13,7 @@ use App\Models\TeacherAttendance;
 use App\Models\TeacherSubstitution;
 use App\Support\Period;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Middleware;
 
@@ -75,6 +76,7 @@ class HandleInertiaRequests extends Middleware
                 'telegram' => (bool) config('services.telegram.enabled'),
                 'ai' => (bool) config('services.ai.enabled'),
             ],
+            'allowedMenuKeys' => fn () => $this->allowedMenuKeys($user),
             'notifications' => fn () => $this->notificationsFor($user),
             'hasActiveSubstitution' => fn () => $user && $user->role === UserRole::Supervisor
                 ? TeacherSubstitution::query()
@@ -99,6 +101,50 @@ class HandleInertiaRequests extends Middleware
                 : 0,
             'todayKbmSchedules' => fn () => $user ? $this->todayKbmSchedules() : [],
         ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function allowedMenuKeys($user): array
+    {
+        if (! $user || ! in_array($user->role->value, ['supervisor', 'akademik', 'pengajar'], true)) {
+            return [];
+        }
+
+        $menus = [
+            'supervisor' => [
+                'supervisor-dashboard', 'supervisor-students', 'supervisor-teacher-attendance',
+                'supervisor-student-attendance', 'supervisor-leave-requests', 'supervisor-holidays',
+                'supervisor-substitutions', 'supervisor-groups', 'supervisor-tests',
+                'supervisor-monitoring', 'supervisor-reports', 'supervisor-account',
+            ],
+            'akademik' => [
+                'akademik-dashboard', 'akademik-students', 'akademik-student-attendance',
+                'akademik-leave-requests', 'akademik-teacher-monitoring', 'akademik-student-monitoring',
+                'akademik-monitoring', 'akademik-tests', 'akademik-promotions', 'akademik-reports',
+                'akademik-account',
+            ],
+            'pengajar' => [
+                'pengajar-dashboard', 'pengajar-students', 'pengajar-student-attendance',
+                'pengajar-tests', 'pengajar-reports', 'pengajar-account',
+            ],
+        ];
+
+        $rolePermissions = DB::table('role_menu_permissions')
+            ->where('role', $user->role->value)
+            ->pluck('allowed', 'menu_key');
+        $userPermissions = DB::table('user_menu_permissions')
+            ->where('user_id', $user->id)
+            ->pluck('allowed', 'menu_key');
+
+        return collect($menus[$user->role->value])->filter(function (string $key) use ($rolePermissions, $userPermissions): bool {
+            if ($userPermissions->has($key)) {
+                return (bool) $userPermissions[$key];
+            }
+
+            return $rolePermissions->has($key) ? (bool) $rolePermissions[$key] : true;
+        })->values()->all();
     }
 
     /**

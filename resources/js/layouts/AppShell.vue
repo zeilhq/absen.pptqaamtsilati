@@ -176,6 +176,23 @@ const hasTestInputAccess = computed<boolean>(() =>
     Boolean((page.props as { hasTestInputAccess?: boolean }).hasTestInputAccess),
 );
 
+const allowedMenuKeys = computed<string[]>(
+    () =>
+        (
+            page.props as {
+                allowedMenuKeys?: string[];
+            }
+        ).allowedMenuKeys ?? [],
+);
+
+function isMenuAllowed(item: NavItem): boolean {
+    if (!['supervisor', 'akademik', 'pengajar'].includes(role.value)) {
+        return true;
+    }
+
+    return item.key ? allowedMenuKeys.value.includes(item.key) : true;
+}
+
 const unhandledAlfaCount = computed<number>(
     () => (page.props as { unhandledAlfaCount?: number }).unhandledAlfaCount ?? 0,
 );
@@ -353,6 +370,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             label: 'Utama',
             items: [
                 {
+                    key: 'supervisor-dashboard',
                     label: 'Dashboard',
                     href: supervisorRoutes.dashboard.url(),
                     icon: LayoutDashboard,
@@ -365,6 +383,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     children: buildAcademicSubItems('/supervisor/students'),
                 },
                 {
+                    key: 'supervisor-teacher-attendance',
                     label: 'Absensi Pengajar',
                     href: supervisorRoutes.teacherAttendance.index.url(),
                     icon: UserCheck,
@@ -372,6 +391,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                 ...(hasActiveSubstitution.value
                     ? [
                           {
+                              key: 'supervisor-student-attendance',
                               label: 'Absensi Santri',
                               href: '/supervisor/student-attendance',
                               icon: CalendarCheck2,
@@ -384,16 +404,19 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             label: 'Koordinasi',
             items: [
                 {
+                    key: 'supervisor-leave-requests',
                     label: 'ACC Izin Pengajar',
                     href: supervisorRoutes.leaveRequests.index.url(),
                     icon: CalendarOff,
                 },
                 {
+                    key: 'supervisor-holidays',
                     label: 'Libur KBM',
                     href: '/supervisor/holidays',
                     icon: CalendarClock,
                 },
                 {
+                    key: 'supervisor-substitutions',
                     label: 'Pengganti Pengajar',
                     href: '/supervisor/substitutions',
                     icon: Repeat,
@@ -413,16 +436,19 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     children: buildAcademicSubItems('/supervisor/tests', false),
                 },
                 {
+                    key: 'supervisor-monitoring',
                     label: 'Pantauan & Koordinasi',
                     href: supervisorRoutes.monitoring.index.url(),
                     icon: Eye,
                 },
                 {
+                    key: 'supervisor-reports',
                     label: 'Export Laporan',
                     href: '/supervisor/reports',
                     icon: FileText,
                 },
                 {
+                    key: 'supervisor-account',
                     label: 'Pengaturan Akun',
                     href: '/supervisor/account',
                     icon: Settings,
@@ -434,7 +460,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
         {
             label: 'Utama',
             items: [
-                { label: 'Dashboard', href: akademikRoutes.dashboard.url(), icon: LayoutDashboard },
+                { key: 'akademik-dashboard', label: 'Dashboard', href: akademikRoutes.dashboard.url(), icon: LayoutDashboard },
                 {
                     key: 'akademik-students',
                     label: 'Data Anak',
@@ -443,6 +469,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     children: buildAcademicSubItems('/akademik/students'),
                 },
                 {
+                    key: 'akademik-student-attendance',
                     label: 'Absensi Santri',
                     href: akademikRoutes.studentAttendance.index.url(),
                     icon: CalendarCheck2,
@@ -453,41 +480,49 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             label: 'Akademik',
             items: [
                 {
+                    key: 'akademik-leave-requests',
                     label: 'Input Izin Pengajar',
                     href: akademikRoutes.leaveRequests.index.url(),
                     icon: CalendarOff,
                 },
                 {
+                    key: 'akademik-teacher-monitoring',
                     label: 'Absen Pengajar',
                     href: '/akademik/teacher-monitoring',
                     icon: UserCheck,
                 },
                 {
+                    key: 'akademik-student-monitoring',
                     label: 'Monitor Santri',
                     href: '/akademik/student-monitoring',
                     icon: Eye,
                 },
                 {
+                    key: 'akademik-monitoring',
                     label: 'Pemantauan',
                     href: '/akademik/monitoring',
                     icon: AlertCircle,
                 },
                 {
+                    key: 'akademik-tests',
                     label: 'Hasil Tes',
                     href: '/akademik/tests',
                     icon: ClipboardCheck,
                 },
                 {
+                    key: 'akademik-promotions',
                     label: 'Kenaikan Tingkat',
                     href: akademikRoutes.promotions.index.url(),
                     icon: TrendingUp,
                 },
                 {
+                    key: 'akademik-reports',
                     label: 'Laporan PDF Santri',
                     href: akademikRoutes.reports.index.url(),
                     icon: GraduationCap,
                 },
                 {
+                    key: 'akademik-account',
                     label: 'Pengaturan Akun',
                     href: '/akademik/account',
                     icon: Settings,
@@ -499,7 +534,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
         {
             label: 'Utama',
             items: [
-                { label: 'Dashboard', href: pengajarRoutes.dashboard.url(), icon: LayoutDashboard },
+                { key: 'pengajar-dashboard', label: 'Dashboard', href: pengajarRoutes.dashboard.url(), icon: LayoutDashboard },
                 {
                     key: 'pengajar-students',
                     label: 'Data Anak',
@@ -508,6 +543,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                     children: buildAcademicSubItems('/pengajar/students'),
                 },
                 {
+                    key: 'pengajar-student-attendance',
                     label: 'Absensi Santri',
                     href: pengajarRoutes.studentAttendance.index.url(),
                     icon: CalendarCheck2,
@@ -515,6 +551,7 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
                 ...(hasTestInputAccess.value
                     ? [
                           {
+                              key: 'pengajar-tests',
                               label: 'Hasil Tes',
                               href: '/pengajar/tests',
                               icon: ClipboardCheck,
@@ -527,11 +564,13 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
             label: 'Laporan',
             items: [
                 {
+                    key: 'pengajar-reports',
                     label: 'Laporan PDF Santri',
                     href: pengajarRoutes.reports.index.url(),
                     icon: GraduationCap,
                 },
                 {
+                    key: 'pengajar-account',
                     label: 'Pengaturan Akun',
                     href: '/pengajar/account',
                     icon: Settings,
@@ -541,7 +580,14 @@ const navGroupsByRole = computed<Record<string, NavGroup[]>>(() => ({
     ],
 }));
 
-const navGroups = computed<NavGroup[]>(() => navGroupsByRole.value[role.value] ?? []);
+const navGroups = computed<NavGroup[]>(() =>
+    (navGroupsByRole.value[role.value] ?? [])
+        .map((group) => ({
+            ...group,
+            items: group.items.filter(isMenuAllowed),
+        }))
+        .filter((group) => group.items.length > 0),
+);
 const navItems = computed<NavItem[]>(() => navGroups.value.flatMap((g) => g.items));
 const hasMobileDock = computed(
     () => role.value === 'supervisor' || role.value === 'akademik' || role.value === 'pengajar',
