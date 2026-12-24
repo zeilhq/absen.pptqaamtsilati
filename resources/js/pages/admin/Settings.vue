@@ -340,6 +340,28 @@ const roleMenuPermissions = reactive<Record<string, Record<string, boolean>>>(
     ),
 );
 
+const expandedPermissionRole = ref<string | null>(null);
+const rolePermissionModal = ref<{ open: boolean; role: string | null }>({
+    open: false,
+    role: null,
+});
+const userPermissionModal = ref<{ open: boolean; user: MenuPermissionUser | null }>({
+    open: false,
+    user: null,
+});
+
+function togglePermissionRole(role: string) {
+    expandedPermissionRole.value = expandedPermissionRole.value === role ? null : role;
+}
+
+function openRolePermission(role: string) {
+    rolePermissionModal.value = { open: true, role };
+}
+
+function openUserPermission(user: MenuPermissionUser) {
+    userPermissionModal.value = { open: true, user };
+}
+
 function saveRoleMenuPermissions(role: string) {
     router.put('/admin/settings/menu-permissions', {
         role,
@@ -354,7 +376,20 @@ function saveUserMenuPermissions(user: MenuPermissionUser) {
 }
 
 function setUserMenuOverride(user: MenuPermissionUser, key: string, event: Event) {
-    user.overrides[key] = (event.target as HTMLInputElement).checked;
+    const value = (event.target as HTMLSelectElement).value;
+    if (value === 'inherit') {
+        delete user.overrides[key];
+    } else {
+        user.overrides[key] = value === 'allow';
+    }
+}
+
+function overrideValue(user: MenuPermissionUser, key: string): string {
+    if (!(key in user.overrides)) {
+        return 'inherit';
+    }
+
+    return user.overrides[key] ? 'allow' : 'deny';
 }
 </script>
 
@@ -364,47 +399,6 @@ function setUserMenuOverride(user: MenuPermissionUser, key: string, event: Event
         subtitle="Kelola daftar akademik (asrama) dan penyesuaian kalender Hijriah."
         :show-period="false"
     >
-        <section class="card card-pad mb-4 space-y-4">
-            <div>
-                <h2 class="font-display flex items-center gap-2 text-base font-bold text-ink">
-                    <ShieldCheck class="h-4 w-4 text-muted" /> Permission Menu Dashboard
-                </h2>
-                <p class="mt-1 text-xs text-muted">
-                    Atur menu default per role untuk Supervisor, Akademik, dan Pengajar.
-                </p>
-            </div>
-            <div class="grid gap-4 lg:grid-cols-3">
-                <div v-for="(items, role) in props.menuPermissions.roles" :key="role" class="rounded-[12px] border border-line p-3">
-                    <div class="mb-3 flex items-center justify-between gap-2">
-                        <p class="text-sm font-bold capitalize text-ink">{{ role }}</p>
-                        <button type="button" class="btn btn-primary btn-sm" @click="saveRoleMenuPermissions(role)">Simpan</button>
-                    </div>
-                    <label v-for="item in items" :key="item.key" class="flex items-center gap-2 py-1 text-xs text-muted">
-                        <input v-model="roleMenuPermissions[role][item.key]" type="checkbox" />
-                        {{ item.label }}
-                    </label>
-                </div>
-            </div>
-            <div class="border-t border-line pt-4">
-                <p class="mb-2 text-sm font-bold text-ink">Override per akun</p>
-                <div v-for="user in props.menuPermissions.users" :key="user.id" class="mb-3 rounded-[12px] border border-line p-3">
-                    <div class="mb-2 flex items-center justify-between gap-2">
-                        <p class="text-xs font-bold text-ink">{{ user.name }} <span class="text-muted">({{ user.role }})</span></p>
-                        <button type="button" class="btn btn-outline btn-sm" @click="saveUserMenuPermissions(user)">Simpan Override</button>
-                    </div>
-                    <div class="grid gap-1 sm:grid-cols-2">
-                        <label v-for="item in props.menuPermissions.roles[user.role]" :key="item.key" class="flex items-center gap-2 text-xs text-muted">
-                            <input
-                                :checked="user.overrides[item.key] ?? null"
-                                type="checkbox"
-                                @change="setUserMenuOverride(user, item.key, $event)"
-                            />
-                            {{ item.label }}
-                        </label>
-                    </div>
-                </div>
-            </div>
-        </section>
         <div class="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
             <!-- Academic management -->
             <section class="card card-pad space-y-4">
@@ -666,8 +660,8 @@ function setUserMenuOverride(user: MenuPermissionUser, key: string, event: Event
                         <ShieldCheck class="h-4 w-4 text-muted" /> Pengaturan Daftar Grup Pengurus
                     </h2>
                     <p class="mt-0.5 text-xs text-muted">
-                        Atur grup yang memisahkan daftar pengurus (akademik & supervisor). Tambah
-                        atau ubah grup pengurus langsung dari sini.
+                        Pilih role untuk melihat akun, lalu buka nama akun untuk mengatur permission
+                        menu dashboard.
                     </p>
                 </div>
                 <Link href="/admin/groups" class="btn btn-primary btn-sm">
@@ -679,34 +673,127 @@ function setUserMenuOverride(user: MenuPermissionUser, key: string, event: Event
                 <div
                     v-for="role in roles"
                     :key="role.value"
-                    class="flex flex-col justify-between gap-3 rounded-[14px] border border-line bg-[color:var(--surface-2)] p-4"
+                    v-show="['supervisor', 'akademik', 'pengajar'].includes(role.value)"
+                    class="rounded-[14px] border border-line bg-[color:var(--surface-2)] p-4"
                 >
-                    <div>
+                    <button
+                        type="button"
+                        class="flex w-full items-center justify-between gap-2 text-left"
+                        @click="togglePermissionRole(role.value)"
+                    >
+                        <span class="font-display text-sm font-bold text-ink">
+                            {{ role.label }}
+                        </span>
+                        <span class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]">
+                            {{ role.count }} akun
+                        </span>
+                    </button>
+                    <div v-if="expandedPermissionRole === role.value" class="mt-3 space-y-2 border-t border-line pt-3">
                         <div class="flex items-center justify-between gap-2">
-                            <span class="font-display text-sm font-bold text-ink">
-                                {{ role.label }}
-                            </span>
-                            <span class="chip chip-neutral mono !px-2 !py-0.5 !text-[10px]">
-                                {{ role.count }} akun
-                            </span>
+                            <span class="text-[11px] text-muted">Nama akun</span>
+                            <button type="button" class="btn btn-outline btn-sm" @click="openRolePermission(role.value)">
+                                Permission role
+                            </button>
                         </div>
-                        <p class="mt-1.5 text-xs leading-relaxed text-muted">
-                            {{ role.description }}
+                        <button
+                            v-for="user in props.menuPermissions.users.filter((item) => item.role === role.value)"
+                            :key="user.id"
+                            type="button"
+                            class="block w-full rounded-[10px] border border-line px-3 py-2 text-left text-xs font-semibold text-ink hover:border-accent"
+                            @click="openUserPermission(user)"
+                        >
+                            {{ user.name }}
+                        </button>
+                        <p
+                            v-if="!props.menuPermissions.users.some((item) => item.role === role.value)"
+                            class="text-xs text-muted"
+                        >
+                            Belum ada akun aktif.
                         </p>
                     </div>
-                    <Link
-                        :href="
-                            role.value === 'supervisor' || role.value === 'admin'
-                                ? `/admin/teachers?role=${role.value}`
-                                : '/admin/teachers'
-                        "
-                        class="btn btn-outline btn-sm w-full justify-center"
-                    >
-                        Buka Grup
-                    </Link>
                 </div>
             </div>
         </section>
+
+        <Modal
+            :open="rolePermissionModal.open"
+            :title="
+                rolePermissionModal.role
+                    ? `Permission Role ${roles.find((item) => item.value === rolePermissionModal.role)?.label ?? rolePermissionModal.role}`
+                    : 'Permission Role'
+            "
+            @close="rolePermissionModal.open = false"
+        >
+            <div v-if="rolePermissionModal.role" class="space-y-3">
+                <label
+                    v-for="item in props.menuPermissions.roles[rolePermissionModal.role]"
+                    :key="item.key"
+                    class="flex items-center gap-2 rounded-[10px] border border-line px-3 py-2 text-sm text-muted"
+                >
+                    <input v-model="roleMenuPermissions[rolePermissionModal.role][item.key]" type="checkbox" />
+                    {{ item.label }}
+                </label>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" class="btn btn-outline" @click="rolePermissionModal.open = false">
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary"
+                        @click="
+                            saveRoleMenuPermissions(rolePermissionModal.role!);
+                            rolePermissionModal.open = false;
+                        "
+                    >
+                        Simpan Permission
+                    </button>
+                </div>
+            </div>
+        </Modal>
+
+        <Modal
+            :open="userPermissionModal.open"
+            :title="userPermissionModal.user ? `Permission ${userPermissionModal.user.name}` : 'Permission Akun'"
+            @close="userPermissionModal.open = false"
+        >
+            <div v-if="userPermissionModal.user" class="space-y-3">
+                <p class="text-xs text-muted">
+                    Pilih <strong>Ikuti role</strong>, <strong>Izinkan</strong>, atau
+                    <strong>Tolak</strong> untuk setiap menu.
+                </p>
+                <div
+                    v-for="item in props.menuPermissions.roles[userPermissionModal.user.role]"
+                    :key="item.key"
+                    class="grid grid-cols-[minmax(0,1fr)_140px] items-center gap-2 rounded-[10px] border border-line px-3 py-2"
+                >
+                    <span class="text-sm text-muted">{{ item.label }}</span>
+                    <select
+                        class="select !py-1.5"
+                        :value="overrideValue(userPermissionModal.user, item.key)"
+                        @change="setUserMenuOverride(userPermissionModal.user!, item.key, $event)"
+                    >
+                        <option value="inherit">Ikuti role</option>
+                        <option value="allow">Izinkan</option>
+                        <option value="deny">Tolak</option>
+                    </select>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" class="btn btn-outline" @click="userPermissionModal.open = false">
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary"
+                        @click="
+                            saveUserMenuPermissions(userPermissionModal.user!);
+                            userPermissionModal.open = false;
+                        "
+                    >
+                        Simpan Override
+                    </button>
+                </div>
+            </div>
+        </Modal>
 
         <!-- Add/Edit Academic modal -->
         <Modal
