@@ -80,7 +80,16 @@ final class TelegramNotifier
                 );
 
                 if ($log->wasRecentlyCreated) {
-                    SendTelegramNotificationJob::dispatch($log->id);
+                    try {
+                        SendTelegramNotificationJob::dispatchSync($log->id);
+                    } catch (Throwable $e) {
+                        $log->update([
+                            'status' => TelegramLogStatus::Failed,
+                            'failed_at' => now(),
+                            'error_message' => mb_substr($e->getMessage(), 0, 500),
+                        ]);
+                        report($e);
+                    }
                 }
             }
         } catch (Throwable $e) {

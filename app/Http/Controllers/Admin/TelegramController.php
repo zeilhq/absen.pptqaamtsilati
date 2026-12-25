@@ -188,9 +188,19 @@ class TelegramController extends Controller
             'failed_at' => null,
         ]);
 
-        SendTelegramNotificationJob::dispatch($log->id);
+        try {
+            SendTelegramNotificationJob::dispatchSync($log->id);
 
-        return back()->with('success', 'Notifikasi Telegram dijadwalkan ulang.');
+            return back()->with('success', 'Notifikasi Telegram berhasil dikirim ulang.');
+        } catch (Throwable $e) {
+            $log->update([
+                'status' => TelegramLogStatus::Failed,
+                'failed_at' => now(),
+                'error_message' => mb_substr($e->getMessage(), 0, 500),
+            ]);
+
+            return back()->with('error', 'Gagal mengirim ulang notifikasi Telegram: '.mb_substr($e->getMessage(), 0, 160));
+        }
     }
 
     private function waGatewayUrl(): string

@@ -104,7 +104,16 @@ class SendTelegramDigest extends Command
                 );
 
                 if ($summary->wasRecentlyCreated) {
-                    SendTelegramNotificationJob::dispatch($summary->id);
+                    try {
+                        SendTelegramNotificationJob::dispatchSync($summary->id);
+                    } catch (\Throwable $e) {
+                        $summary->update([
+                            'status' => TelegramLogStatus::Failed,
+                            'failed_at' => now(),
+                            'error_message' => mb_substr($e->getMessage(), 0, 500),
+                        ]);
+                        report($e);
+                    }
                 }
 
                 if ($chatIndex === 0) {

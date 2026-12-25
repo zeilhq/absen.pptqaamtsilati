@@ -630,16 +630,7 @@ const navGroups = computed<NavGroup[]>(() =>
     (navGroupsByRole.value[role.value] ?? [])
         .map((group) => ({
             ...group,
-            items: group.items
-                .filter(isMenuAllowed)
-                .filter(
-                    (item) =>
-                        !(
-                            role.value === 'supervisor' &&
-                            item.key === 'supervisor-teacher-attendance' &&
-                            !hasTeachingSchedule.value
-                        ),
-                ),
+            items: group.items.filter(isMenuAllowed),
         }))
         .filter((group) => group.items.length > 0),
 );
