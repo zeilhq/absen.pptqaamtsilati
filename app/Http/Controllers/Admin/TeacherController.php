@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Models\AcademicGroup;
-use App\Models\AcademicGroupTeacher;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
-use App\Models\Student;
+use App\Models\AcademicGroup;
+use App\Models\AcademicGroupTeacher;
+use App\Models\KbmSchedule;
 use App\Models\User;
 use App\Support\WaNumber;
 use Illuminate\Http\RedirectResponse;
@@ -25,7 +25,7 @@ class TeacherController extends Controller
      */
     private function managedRoles(): array
     {
-        return [UserRole::Pengajar, UserRole::Akademik, UserRole::Supervisor];
+        return [UserRole::Admin, UserRole::Pengajar, UserRole::Akademik, UserRole::Supervisor];
     }
 
     public function index(): Response
@@ -47,13 +47,6 @@ class TeacherController extends Controller
                 ->orderBy('name')
                 ->get()
                 ->map(function (User $user): array {
-                    $students = $user->role === UserRole::Pengajar
-                        ? $user->teachingGroups->flatMap(fn ($group) => $group->students)
-                        : $user->academicGroups->flatMap(fn ($group) => Student::query()
-                            ->where('current_academic_group_id', $group->id)
-                            ->orWhereHas('teachingGroups', fn ($q) => $q->where('academic_group_id', $group->id))
-                            ->get(['id', 'name', 'nis']));
-
                     return [
                         'id' => $user->id,
                         'name' => $user->name,
@@ -72,11 +65,6 @@ class TeacherController extends Controller
                         'groups' => $user->teachingGroups->map(fn ($g): array => ['id' => $g->id, 'name' => $g->name])->values()->all(),
                         'led_academic_groups' => $user->ledAcademicGroups->map(fn ($g): array => ['id' => $g->id, 'name' => $g->name])->values()->all(),
                         'academic_groups' => $user->academicGroups->map(fn ($g): array => ['id' => $g->id, 'name' => $g->name])->values()->all(),
-                        'students' => $students->unique('id')->values()->map(fn ($s): array => [
-                            'id' => $s->id,
-                            'nis' => $s->nis,
-                            'name' => $s->name,
-                        ])->all(),
                     ];
                 })->all(),
             'roleOptions' => collect($this->managedRoles())->map(fn (UserRole $role): array => [
@@ -99,7 +87,7 @@ class TeacherController extends Controller
 
         $user = User::query()->create($data);
 
-        if ($academicGroupId && in_array($user->role, [UserRole::Pengajar, UserRole::Akademik], true)) {
+        if ($academicGroupId && in_array($user->role, [UserRole::Admin, UserRole::Pengajar, UserRole::Akademik, UserRole::Supervisor], true)) {
             AcademicGroupTeacher::query()->firstOrCreate([
                 'academic_group_id' => (int) $academicGroupId,
                 'teacher_id' => $user->id,
@@ -163,11 +151,15 @@ class TeacherController extends Controller
 
         if (
             $teacher->teachingGroups()->exists()
-            || $teacher->academicGroupMemberships()->exists()
+            || $teacher->teachingGroupsViaPivot()->exists()
+            || KbmSchedule::query()->where('teacher_id', $teacher->id)->exists()
             || $teacher->teacherAttendances()->exists()
         ) {
             return back()->with('error', 'Akun masih terhubung dengan kelompok atau absensi. Nonaktifkan saja bila tidak lagi aktif.');
         }
+
+        $teacher->academicGroups()->detach();
+        $teacher->teachingGroupsViaPivot()->detach();
 
         if ($teacher->photo_path) {
             Storage::disk('public')->delete($teacher->photo_path);

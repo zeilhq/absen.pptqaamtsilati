@@ -36,7 +36,6 @@ interface TeacherRow {
     groups: Array<{ id: number; name: string }>;
     led_academic_groups: Array<{ id: number; name: string }>;
     academic_groups: Array<{ id: number; name: string }>;
-    students: Array<{ id: number; nis: string; name: string }>;
 }
 
 const props = defineProps<{
@@ -297,7 +296,7 @@ const roleChip: Record<string, string> = {
 <template>
     <AppShell
         title="Daftar Pengurus"
-        subtitle="Data pengajar, akademik, dan supervisor beserta akun login dan santri binaan."
+        subtitle="Data pengajar, akademik, dan supervisor beserta akun login."
     >
         <template #actions>
             <button type="button" class="btn btn-primary btn-motion" @click="openForm()">
@@ -430,45 +429,6 @@ const roleChip: Record<string, string> = {
                     </div>
                 </div>
 
-                <div v-if="teacher.students.length" class="mt-3 border-t border-line pt-2.5">
-                    <button
-                        type="button"
-                        class="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-semibold text-muted transition-colors hover:text-ink"
-                        :aria-expanded="expandedId === teacher.id"
-                        @click="expandedId = expandedId === teacher.id ? null : teacher.id"
-                    >
-                        <span class="inline-flex items-center gap-1.5">
-                            <Users class="h-3.5 w-3.5" /> Santri Binaan ({{
-                                teacher.students.length
-                            }})
-                        </span>
-                        <ChevronDown
-                            class="h-3.5 w-3.5 transition-transform duration-300"
-                            :class="{ 'rotate-180': expandedId === teacher.id }"
-                        />
-                    </button>
-                    <div
-                        class="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                        :class="expandedId === teacher.id ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
-                    >
-                        <div class="min-w-0 overflow-hidden">
-                            <div
-                                class="mt-2 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto pb-0.5 pr-1"
-                            >
-                                <span
-                                    v-for="s in teacher.students"
-                                    :key="s.id"
-                                    class="chip chip-neutral max-w-full !text-[11px]"
-                                >
-                                    <span class="truncate">{{ s.name }}</span>
-                                    <span class="mono ml-1 shrink-0 font-normal text-muted">{{
-                                        s.nis
-                                    }}</span>
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
             </article>
         </div>
 
