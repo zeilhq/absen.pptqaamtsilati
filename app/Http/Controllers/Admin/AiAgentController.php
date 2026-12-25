@@ -9,11 +9,13 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\AiPendingAction;
 use App\Services\Ai\AiAgentService;
+use App\Services\Ai\AiDataAccess;
 use App\Services\Ai\ToolRegistry;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -139,11 +141,36 @@ class AiAgentController extends Controller
 
     public function confirm(Request $request, AiPendingAction $action): JsonResponse
     {
+        if (in_array($action->tool_name, [
+            'data.student.write',
+            'data.student.delete',
+            'data.user.write',
+            'data.user.delete',
+        ], true)) {
+            $password = (string) $request->input('password', '');
+            if (! $request->user()->isAdmin() || ! Hash::check($password, $request->user()->password)) {
+                return response()->json(['message' => 'Password Admin tidak valid.'], 422);
+            }
+
+            app(AiDataAccess::class)->authorize($request->user(), $password);
+        }
+
         try {
             return response()->json($this->agent->confirm($action, $request->user()));
         } catch (DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    public function authorizeData(Request $request): JsonResponse
+    {
+        $password = (string) $request->validate(['password' => ['required', 'string']])['password'];
+
+        if (! $request->user()->isAdmin() || ! app(AiDataAccess::class)->authorize($request->user(), $password)) {
+            return response()->json(['message' => 'Password Admin tidak valid.'], 422);
+        }
+
+        return response()->json(['authorized' => true, 'expires_at' => now()->addMinutes(15)->toIso8601String()]);
     }
 
     public function cancel(Request $request, AiPendingAction $action): JsonResponse

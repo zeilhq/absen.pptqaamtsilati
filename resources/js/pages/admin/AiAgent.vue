@@ -174,7 +174,21 @@ async function decide(action: PendingAction, kind: 'confirm' | 'cancel') {
     try {
         const url =
             kind === 'confirm' ? aiRoutes.confirm.url(action.id) : aiRoutes.cancel.url(action.id);
-        const response = await postJson(url);
+        const sensitiveTools = [
+            'data.student.write',
+            'data.student.delete',
+            'data.user.write',
+            'data.user.delete',
+        ];
+        let password: string | null = null;
+        if (kind === 'confirm' && sensitiveTools.includes(action.tool_name)) {
+            password = window.prompt('Masukkan password Admin untuk menjalankan aksi data ini:');
+            if (!password) {
+                actingId.value = null;
+                return;
+            }
+        }
+        const response = await postJson(url, password ? { password } : {});
         const updated = response.pending_action as PendingAction;
         pending.value = pending.value.filter((item) => item.id !== action.id);
         for (const message of messages.value) {
@@ -200,6 +214,21 @@ async function decide(action: PendingAction, kind: 'confirm' | 'cancel') {
         chatError.value = (error as Error).message;
     } finally {
         actingId.value = null;
+    }
+}
+
+async function authorizeAiData() {
+    const password = window.prompt('Masukkan password Admin untuk mengaktifkan akses baca/tulis/hapus data AI:');
+    if (!password) {
+        return;
+    }
+
+    try {
+        await postJson('/admin/ai-agent/data-authorize', { password });
+        chatError.value = '';
+        window.alert('Akses data AI aktif selama 15 menit.');
+    } catch (error) {
+        chatError.value = (error as Error).message;
     }
 }
 
@@ -302,6 +331,13 @@ function previewKeys(action: PendingAction): string[] {
                     @click="newConversation"
                 >
                     <MessageSquarePlus class="h-4 w-4" /> Percakapan Baru
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-outline btn-motion w-full"
+                    @click="authorizeAiData"
+                >
+                    <ShieldAlert class="h-4 w-4" /> Akses Data (Password Admin)
                 </button>
                 <div class="card overflow-hidden">
                     <div

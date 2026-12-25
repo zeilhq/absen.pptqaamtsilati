@@ -5,6 +5,12 @@ namespace App\Services\Ai;
 use App\Services\Ai\Contracts\AiTool;
 use App\Services\Ai\Contracts\WriteTool;
 use App\Services\Ai\Tools\AssignAcademicGroupTeachersTool;
+use App\Services\Ai\Tools\DataStudentDeleteTool;
+use App\Services\Ai\Tools\DataStudentsReadTool;
+use App\Services\Ai\Tools\DataStudentWriteTool;
+use App\Services\Ai\Tools\DataUserDeleteTool;
+use App\Services\Ai\Tools\DataUsersReadTool;
+use App\Services\Ai\Tools\DataUserWriteTool;
 use App\Services\Ai\Tools\GroupsListTool;
 use App\Services\Ai\Tools\LeaveDecideTool;
 use App\Services\Ai\Tools\MonitoringUnrecordedTool;
@@ -40,6 +46,12 @@ final class ToolRegistry
         AssignAcademicGroupTeachersTool::class,
         LeaveDecideTool::class,
         StudentTestSaveTool::class,
+        DataStudentsReadTool::class,
+        DataUsersReadTool::class,
+        DataStudentWriteTool::class,
+        DataStudentDeleteTool::class,
+        DataUserWriteTool::class,
+        DataUserDeleteTool::class,
     ];
 
     /**
@@ -75,6 +87,12 @@ final class ToolRegistry
             'academic_group.assign_teachers' => 'Kelompok Akademik — Atur Pengajar',
             'leave.decide' => 'Izin Pengajar — ACC / Tolak',
             'student_test.save' => 'Hasil Tes Santri — Simpan',
+            'data.students.read' => 'Data Anak — Baca',
+            'data.users.read' => 'Data User — Baca',
+            'data.student.write' => 'Data Anak — Tulis',
+            'data.student.delete' => 'Data Anak — Arsipkan',
+            'data.user.write' => 'Data User — Tulis',
+            'data.user.delete' => 'Data User — Arsipkan',
             default => $name,
         };
     }
