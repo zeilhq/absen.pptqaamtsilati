@@ -24,13 +24,14 @@ use Illuminate\Support\Carbon;
  * @property string|null $guardian_phone
  * @property string|null $class_level
  * @property string|null $dormitory
+ * @property string|null $stifin
  * @property int|null $current_academic_group_id
  * @property int|null $current_level_id
  * @property string $promotion_status
  */
 #[Fillable([
     'nis', 'name', 'birth_place', 'birth_date', 'status', 'photo_path', 'address', 'parent_name',
-    'guardian_phone', 'class_level', 'dormitory', 'current_academic_group_id', 'current_level_id',
+    'guardian_phone', 'class_level', 'dormitory', 'stifin', 'current_academic_group_id', 'current_level_id',
     'promotion_status',
 ])]
 class Student extends Model

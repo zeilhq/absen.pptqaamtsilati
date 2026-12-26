@@ -36,6 +36,7 @@ interface StudentRow {
     photo_url: string | null;
     class_level: string | null;
     dormitory: string | null;
+    stifin?: string | null;
     promotion_status: string;
     academic_group: { id: number; name: string } | null;
     level: { id: number; name: string } | null;
@@ -82,6 +83,7 @@ interface StudentDetail {
         guardian_phone: string | null;
         class_level: string | null;
         dormitory: string | null;
+        stifin?: string | null;
         promotion_status: string;
         academic_group: string | null;
         level: string | null;
@@ -422,6 +424,7 @@ const form = reactive<{
     guardian_phone: string;
     class_level: string;
     dormitory: string;
+    stifin: string;
     current_academic_group_id: string;
     current_level_id: string;
 }>({
@@ -437,6 +440,7 @@ const form = reactive<{
     guardian_phone: '',
     class_level: '',
     dormitory: '',
+    stifin: '',
     current_academic_group_id: '',
     current_level_id: '',
 });
@@ -464,6 +468,7 @@ function openForm(student?: StudentRow) {
     form.guardian_phone = student?.guardian_phone ?? '';
     form.class_level = student?.class_level ?? '';
     form.dormitory = student?.dormitory ?? '';
+    form.stifin = student?.stifin ?? '';
     form.current_academic_group_id = student?.academic_group
         ? String(student.academic_group.id)
         : '';
@@ -526,6 +531,7 @@ async function save() {
     data.append('parent_name', form.parent_name);
     data.append('guardian_phone', form.guardian_phone);
     data.append('class_level', form.class_level);
+    data.append('stifin', form.stifin);
     data.append('current_academic_group_id', form.current_academic_group_id);
     const selectedAcademicName =
         props.academicGroups.find((g) => g.id === Number(form.current_academic_group_id))?.name ??
@@ -566,6 +572,40 @@ function confirmDelete() {
 // function statusChip(status: string): string {
 //     return status === 'hadir' ? 'chip-hadir' : status === 'alfa' ? 'chip-alfa' : status === 'izin' ? 'chip-izin' : 'chip-neutral';
 // }
+const STIFIN_OPTIONS = [
+    { value: 'Ti', label: 'Ti (Thinking Introvert)' },
+    { value: 'Te', label: 'Te (Thinking Extrovert)' },
+    { value: 'Si', label: 'Si (Sensing Introvert)' },
+    { value: 'Se', label: 'Se (Sensing Extrovert)' },
+    { value: 'Ii', label: 'Ii (Intuiting Introvert)' },
+    { value: 'Ie', label: 'Ie (Intuiting Extrovert)' },
+    { value: 'Fi', label: 'Fi (Feeling Introvert)' },
+    { value: 'Fe', label: 'Fe (Feeling Extrovert)' },
+    { value: 'In', label: 'In (Instinct)' },
+];
+
+function stifinStyle(value: string | null | undefined): Record<string, string> {
+    if (!value) {
+        return {};
+    }
+    const code = value.trim();
+    if (code === 'Ti' || code === 'Te') {
+        return { backgroundColor: '#18181b', color: '#ffffff', borderColor: '#52525b' };
+    }
+    if (code === 'Si' || code === 'Se') {
+        return { backgroundColor: '#dc2626', color: '#ffffff', borderColor: '#b91c1c' };
+    }
+    if (code === 'Ii' || code === 'Ie') {
+        return { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' };
+    }
+    if (code === 'Fi' || code === 'Fe') {
+        return { backgroundColor: '#16a34a', color: '#ffffff', borderColor: '#15803d' };
+    }
+    if (code === 'In') {
+        return { backgroundColor: '#eab308', color: '#18181b', borderColor: '#ca8a04' };
+    }
+    return {};
+}
 </script>
 
 <template>
@@ -618,6 +658,7 @@ function confirmDelete() {
                     <thead>
                         <tr>
                             <th>Santri</th>
+                            <th class="text-center">STIFIn</th>
                             <th>Asrama (Akademik)</th>
                             <th class="text-center">Hadir</th>
                             <th class="text-center">Alfa</th>
@@ -658,6 +699,16 @@ function confirmDelete() {
                                         </p>
                                     </div>
                                 </div>
+                            </td>
+                            <td class="text-center">
+                                <span
+                                    v-if="student.stifin"
+                                    class="mono inline-flex min-w-[34px] items-center justify-center rounded-full border px-2 py-0.5 text-[11px] font-bold"
+                                    :style="stifinStyle(student.stifin)"
+                                >
+                                    {{ student.stifin }}
+                                </span>
+                                <span v-else class="text-xs text-muted">—</span>
                             </td>
                             <td>
                                 <p class="text-xs font-semibold text-ink">
@@ -799,11 +850,26 @@ function confirmDelete() {
                                 </span>
                             </dd>
                         </div>
-                        <div class="sm:col-span-3">
-                            <dt class="text-muted">Alamat</dt>
-                            <dd class="font-medium text-ink">
-                                {{ detail.student.address || '—' }}
-                            </dd>
+                        <div class="sm:col-span-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+                            <div>
+                                <dt class="text-muted">Alamat</dt>
+                                <dd class="font-medium text-ink">
+                                    {{ detail.student.address || '—' }}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt class="text-muted">STIFIn</dt>
+                                <dd class="mt-0.5 font-medium text-ink">
+                                    <span
+                                        v-if="detail.student.stifin"
+                                        class="mono inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                                        :style="stifinStyle(detail.student.stifin)"
+                                    >
+                                        {{ detail.student.stifin }}
+                                    </span>
+                                    <span v-else>—</span>
+                                </dd>
+                            </div>
                         </div>
                     </dl>
                 </div>
@@ -1356,27 +1422,42 @@ function confirmDelete() {
                         </select>
                     </div>
                 </div>
-                <div>
-                    <label class="label" for="st-class">Kelas / Jenjang</label>
-                    <input
-                        id="st-class"
-                        v-model="form.class_level"
-                        list="class-level-options"
-                        class="input"
-                        maxlength="20"
-                        placeholder="1, 2, MI, MTs, MA"
-                    />
-                    <datalist id="class-level-options">
-                        <option value="1" />
-                        <option value="2" />
-                        <option value="3" />
-                        <option value="4" />
-                        <option value="5" />
-                        <option value="6" />
-                        <option value="MI" />
-                        <option value="MTs" />
-                        <option value="MA" />
-                    </datalist>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="label" for="st-class">Kelas / Jenjang</label>
+                        <input
+                            id="st-class"
+                            v-model="form.class_level"
+                            list="class-level-options"
+                            class="input"
+                            maxlength="20"
+                            placeholder="1, 2, MI, MTs, MA"
+                        />
+                        <datalist id="class-level-options">
+                            <option value="1" />
+                            <option value="2" />
+                            <option value="3" />
+                            <option value="4" />
+                            <option value="5" />
+                            <option value="6" />
+                            <option value="MI" />
+                            <option value="MTs" />
+                            <option value="MA" />
+                        </datalist>
+                    </div>
+                    <div>
+                        <label class="label" for="st-stifin">STIFIn (opsional)</label>
+                        <select id="st-stifin" v-model="form.stifin" class="select">
+                            <option value="">— Belum diisi —</option>
+                            <option
+                                v-for="opt in STIFIN_OPTIONS"
+                                :key="opt.value"
+                                :value="opt.value"
+                            >
+                                {{ opt.label }}
+                            </option>
+                        </select>
+                    </div>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div>

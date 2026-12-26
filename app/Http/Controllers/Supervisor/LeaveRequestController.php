@@ -85,4 +85,23 @@ class LeaveRequestController extends Controller
             $data['decision'] === 'approved' ? 'Pengajuan izin disetujui.' : 'Pengajuan izin ditolak.',
         );
     }
+
+    public function revert(TeacherAttendance $teacherAttendance): RedirectResponse
+    {
+        if ($teacherAttendance->source !== AttendanceSource::AcademicRequest) {
+            return back()->withErrors(['decision' => 'Hanya pengajuan izin dari Akademik yang dapat dibatalkan keputusannya.']);
+        }
+
+        if ($teacherAttendance->approval_status === ApprovalStatus::Pending) {
+            return back()->withErrors(['decision' => 'Pengajuan izin ini masih menunggu ACC.']);
+        }
+
+        $teacherAttendance->update([
+            'approval_status' => ApprovalStatus::Pending,
+            'approval_notes' => null,
+            'approved_by' => null,
+        ]);
+
+        return back()->with('success', 'Keputusan izin dibatalkan dan dikembalikan ke Menunggu ACC.');
+    }
 }

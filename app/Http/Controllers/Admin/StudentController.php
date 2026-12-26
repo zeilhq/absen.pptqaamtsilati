@@ -61,6 +61,7 @@ class StudentController extends Controller
                 'photo_url' => $student->photo_path ? Storage::disk('public')->url($student->photo_path) : null,
                 'class_level' => $student->class_level,
                 'dormitory' => $student->dormitory,
+                'stifin' => $student->stifin,
                 'promotion_status' => $student->promotion_status,
                 'academic_group' => $student->currentAcademicGroup ? [
                     'id' => $student->currentAcademicGroup->id,
@@ -350,6 +351,7 @@ class StudentController extends Controller
                 'guardian_phone' => $student->guardian_phone,
                 'class_level' => $student->class_level,
                 'dormitory' => $student->dormitory,
+                'stifin' => $student->stifin,
                 'promotion_status' => $student->promotion_status,
                 'academic_group' => $student->currentAcademicGroup?->name,
                 'level' => $student->currentLevel?->name,
@@ -387,6 +389,7 @@ class StudentController extends Controller
             'guardian_phone' => ['nullable', 'string', 'max:30'],
             'class_level' => ['nullable', 'string', 'max:20'],
             'dormitory' => ['nullable', 'string', 'max:100'],
+            'stifin' => ['nullable', Rule::in(['Ti', 'Te', 'Si', 'Se', 'Ii', 'Ie', 'Fi', 'Fe', 'In'])],
             'current_academic_group_id' => ['nullable', 'integer', 'exists:academic_groups,id'],
             'current_level_id' => ['nullable', 'integer', 'exists:academic_levels,id'],
             'photo' => ['nullable', 'image', 'max:2048'],

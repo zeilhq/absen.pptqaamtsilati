@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Enums\UserRole;
 use App\Models\KbmSchedule;
+use App\Models\TeacherKbmSession;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 final class EffectiveSchedule
 {
@@ -44,13 +46,46 @@ final class EffectiveSchedule
                 ->get()
                 ->groupBy('academic_group_id');
 
+            $customSessions = Schema::hasTable('teacher_kbm_sessions')
+                ? TeacherKbmSession::query()
+                    ->where('teacher_id', $teacher->id)
+                    ->whereIn('academic_group_id', $academicIds)
+                    ->get()
+                    ->keyBy('academic_group_id')
+                : collect();
+
             $resolved = collect();
 
             foreach ($academicIds as $academicId) {
                 $rows = $byAcademic->get($academicId, collect());
                 $academicRows = $rows->whereNull('teacher_id');
                 $override = $rows->where('teacher_id', $teacher->id);
-                $resolved = $resolved->merge($academicRows->isNotEmpty() ? $academicRows : $override);
+                $selected = $academicRows->isNotEmpty() ? $academicRows : $override;
+
+                /** @var TeacherKbmSession|null $preference */
+                $preference = $customSessions->get($academicId);
+                if ($preference !== null) {
+                    $allowedIds = array_map('intval', $preference->kbm_schedule_ids ?? []);
+                    $allowedSlots = $allowedIds === []
+                        ? []
+                        : KbmSchedule::query()
+                            ->whereIn('id', $allowedIds)
+                            ->where('day_of_week', $day)
+                            ->get(['start_time', 'end_time'])
+                            ->map(fn (KbmSchedule $s): string => substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5))
+                            ->unique()
+                            ->all();
+
+                    $selected = $selected->filter(function (KbmSchedule $s) use ($allowedIds, $allowedSlots): bool {
+                        if (in_array((int) $s->id, $allowedIds, true)) {
+                            return true;
+                        }
+
+                        return in_array(substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5), $allowedSlots, true);
+                    });
+                }
+
+                $resolved = $resolved->merge($selected);
             }
 
             if ($resolved->isNotEmpty()) {
@@ -60,7 +95,7 @@ final class EffectiveSchedule
                     ->values();
             }
 
-            if ($academicGroupId !== null) {
+            if ($academicGroupId !== null || $customSessions->isNotEmpty()) {
                 return collect();
             }
         }

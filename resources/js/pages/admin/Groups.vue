@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import {
     AlertCircle,
+    CalendarClock,
     ChevronDown,
     Loader2,
     Pencil,
@@ -85,6 +86,14 @@ interface StudentOption {
     current_level_id: number | null;
 }
 
+interface AcademicScheduleOption {
+    id: number;
+    day_of_week: number;
+    day_label: string;
+    slot_label: string;
+    time: string;
+}
+
 const props = defineProps<{
     readOnly?: boolean;
     baseUrl?: string;
@@ -92,11 +101,123 @@ const props = defineProps<{
     period: { label: string };
     dateRange?: { start_date: string; end_date: string };
     selectedAcademicId?: number | null;
+    academicSchedules?: AcademicScheduleOption[];
+    teacherKbmSessions?: Record<string, number[]>;
     academicGroups: AcademicRow[];
     teachingGroups: TeachingGroupRow[];
     teachers: TeacherOption[];
     students: StudentOption[];
 }>();
+
+const sessionModal = reactive<{
+    open: boolean;
+    teacherId: number | null;
+    teacherName: string;
+    academicId: number | null;
+    mode: 'all' | 'custom';
+    selectedIds: number[];
+    busy: boolean;
+    error: string;
+}>({
+    open: false,
+    teacherId: null,
+    teacherName: '',
+    academicId: null,
+    mode: 'all',
+    selectedIds: [],
+    busy: false,
+    error: '',
+});
+
+const groupedAcademicSchedules = computed(() => {
+    const groups: Array<{ day_of_week: number; day_label: string; items: AcademicScheduleOption[] }> = [];
+    for (const slot of props.academicSchedules ?? []) {
+        let bucket = groups.find((g) => g.day_of_week === slot.day_of_week);
+        if (!bucket) {
+            bucket = { day_of_week: slot.day_of_week, day_label: slot.day_label, items: [] };
+            groups.push(bucket);
+        }
+        bucket.items.push(slot);
+    }
+    return groups;
+});
+
+function teacherSessionBadge(teacherId: number): string | null {
+    const map = props.teacherKbmSessions ?? {};
+    if (!(String(teacherId) in map)) {
+        return null;
+    }
+    const total = (props.academicSchedules ?? []).length;
+    const count = map[String(teacherId)].length;
+    return total > 0 ? `${count}/${total}` : `${count}`;
+}
+
+function openTeacherSessions(teacher: { id: number; name: string }, academicId: number | null) {
+    if (props.readOnly || !academicId) {
+        return;
+    }
+    const map = props.teacherKbmSessions ?? {};
+    const hasCustom = String(teacher.id) in map;
+    sessionModal.teacherId = teacher.id;
+    sessionModal.teacherName = teacher.name;
+    sessionModal.academicId = academicId;
+    sessionModal.mode = hasCustom ? 'custom' : 'all';
+    sessionModal.selectedIds = hasCustom
+        ? [...map[String(teacher.id)]]
+        : (props.academicSchedules ?? []).map((s) => s.id);
+    sessionModal.error = '';
+    sessionModal.open = true;
+}
+
+function toggleSessionId(id: number) {
+    const idx = sessionModal.selectedIds.indexOf(id);
+    if (idx === -1) {
+        sessionModal.selectedIds.push(id);
+    } else {
+        sessionModal.selectedIds.splice(idx, 1);
+    }
+}
+
+function toggleDaySessions(dayItems: AcademicScheduleOption[]) {
+    const allSelected = dayItems.every((s) => sessionModal.selectedIds.includes(s.id));
+    if (allSelected) {
+        const drop = new Set(dayItems.map((s) => s.id));
+        sessionModal.selectedIds = sessionModal.selectedIds.filter((id) => !drop.has(id));
+    } else {
+        const next = new Set(sessionModal.selectedIds);
+        for (const s of dayItems) {
+            next.add(s.id);
+        }
+        sessionModal.selectedIds = [...next];
+    }
+}
+
+function saveTeacherSessions() {
+    if (!sessionModal.teacherId || !sessionModal.academicId || sessionModal.busy) {
+        return;
+    }
+    sessionModal.busy = true;
+    sessionModal.error = '';
+    router.put(
+        `/admin/groups/academic/${sessionModal.academicId}/teachers/${sessionModal.teacherId}/sessions`,
+        {
+            mode: sessionModal.mode,
+            kbm_schedule_ids: sessionModal.mode === 'custom' ? sessionModal.selectedIds : [],
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                sessionModal.open = false;
+            },
+            onError: (errors: Record<string, string>) => {
+                sessionModal.error = Object.values(errors)[0] ?? 'Gagal menyimpan sesi KBM.';
+            },
+            onFinish: () => {
+                sessionModal.busy = false;
+            },
+        },
+    );
+}
 
 const currentAcademicName = computed(
     () =>
@@ -690,13 +811,40 @@ function applyAnalysisFilter() {
                         </button>
 
                         <div class="flex flex-wrap gap-1.5">
-                            <span
+                            <button
                                 v-for="teacher in group.teachers"
                                 :key="teacher.id"
-                                class="chip chip-neutral !py-0.5 !text-[11px]"
+                                type="button"
+                                class="chip !gap-1 !border !py-0.5 !text-[11px]"
+                                :class="[
+                                    teacherSessionBadge(teacher.id)
+                                        ? 'chip-izin !border-izin/35'
+                                        : 'chip-neutral !border-line',
+                                    !readOnly
+                                        ? 'cursor-pointer transition-colors hover:!border-ink/35'
+                                        : 'cursor-default',
+                                ]"
+                                :title="
+                                    readOnly
+                                        ? teacher.name
+                                        : `Klik untuk atur sesi KBM ${teacher.name}`
+                                "
+                                @click="
+                                    openTeacherSessions(
+                                        teacher,
+                                        group.academic_group_id ?? selectedAcademicId ?? null,
+                                    )
+                                "
                             >
-                                {{ teacher.name }}
-                            </span>
+                                <CalendarClock v-if="!readOnly" class="h-3 w-3 shrink-0" />
+                                <span>{{ teacher.name }}</span>
+                                <span
+                                    v-if="teacherSessionBadge(teacher.id)"
+                                    class="mono ml-0.5 rounded bg-ink/10 px-1 text-[9px] font-bold"
+                                >
+                                    {{ teacherSessionBadge(teacher.id) }}
+                                </span>
+                            </button>
                             <span
                                 v-if="!group.teachers.length && group.teacher"
                                 class="chip chip-neutral !py-0.5 !text-[11px]"
@@ -1258,6 +1406,160 @@ function applyAnalysisFilter() {
                 <button type="button" class="btn btn-outline" @click="analysisModal.open = false">
                     Tutup
                 </button>
+            </template>
+        </Modal>
+
+        <!-- Atur Sesi KBM Pengajar -->
+        <Modal
+            :open="sessionModal.open"
+            :title="`Atur Sesi KBM — ${sessionModal.teacherName}`"
+            max-width="max-w-lg"
+            @close="sessionModal.open = false"
+        >
+            <div class="space-y-4">
+                <p class="text-xs text-muted">
+                    Pengaturan ini bersifat <strong>rutin mingguan</strong> untuk
+                    <strong>{{ currentAcademicName }}</strong> dan berlaku terus hingga diubah
+                    kembali oleh Admin.
+                </p>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        class="btn !justify-center text-xs"
+                        :class="sessionModal.mode === 'all' ? 'btn-primary' : 'btn-outline'"
+                        @click="sessionModal.mode = 'all'"
+                    >
+                        Semua Sesi (Default)
+                    </button>
+                    <button
+                        type="button"
+                        class="btn !justify-center text-xs"
+                        :class="sessionModal.mode === 'custom' ? 'btn-primary' : 'btn-outline'"
+                        @click="sessionModal.mode = 'custom'"
+                    >
+                        Pilih Sesi Tertentu
+                    </button>
+                </div>
+
+                <div
+                    v-if="sessionModal.mode === 'all'"
+                    class="rounded-[12px] border border-line bg-[color:var(--surface-2)] p-3 text-xs text-muted"
+                >
+                    Pengajar ini otomatis tampil dan dihitung di <strong>semua sesi KBM</strong>
+                    pada akademik {{ currentAcademicName }}.
+                </div>
+
+                <div v-else class="space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-semibold text-ink">
+                            {{ sessionModal.selectedIds.length }} dari
+                            {{ (academicSchedules ?? []).length }} sesi dipilih
+                        </span>
+                        <div class="flex gap-1.5">
+                            <button
+                                type="button"
+                                class="btn btn-outline !h-7 !px-2.5 text-[11px]"
+                                @click="
+                                    sessionModal.selectedIds = (academicSchedules ?? []).map(
+                                        (s) => s.id,
+                                    )
+                                "
+                            >
+                                Pilih Semua
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-outline !h-7 !px-2.5 text-[11px]"
+                                @click="sessionModal.selectedIds = []"
+                            >
+                                Kosongkan
+                            </button>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="groupedAcademicSchedules.length === 0"
+                        class="rounded-[12px] border border-line bg-[color:var(--surface-2)] p-4 text-center text-xs text-muted"
+                    >
+                        Belum ada jam KBM umum untuk akademik ini.
+                    </div>
+
+                    <div v-else class="max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
+                        <div
+                            v-for="day in groupedAcademicSchedules"
+                            :key="day.day_of_week"
+                            class="rounded-[12px] border border-line bg-[color:var(--surface-2)]/60 p-3"
+                        >
+                            <div class="mb-2 flex items-center justify-between">
+                                <span class="text-xs font-bold text-ink">{{ day.day_label }}</span>
+                                <button
+                                    type="button"
+                                    class="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink"
+                                    @click="toggleDaySessions(day.items)"
+                                >
+                                    {{
+                                        day.items.every((s) =>
+                                            sessionModal.selectedIds.includes(s.id),
+                                        )
+                                            ? 'Lepas hari ini'
+                                            : 'Pilih hari ini'
+                                    }}
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <label
+                                    v-for="slot in day.items"
+                                    :key="slot.id"
+                                    class="flex cursor-pointer items-center gap-2 rounded-[10px] border px-2.5 py-1.5 text-xs transition-colors"
+                                    :class="
+                                        sessionModal.selectedIds.includes(slot.id)
+                                            ? 'border-accent bg-accent/10 text-ink'
+                                            : 'border-line bg-surface text-muted hover:text-ink'
+                                    "
+                                >
+                                    <input
+                                        type="checkbox"
+                                        class="h-3.5 w-3.5 accent-[color:var(--accent)]"
+                                        :checked="sessionModal.selectedIds.includes(slot.id)"
+                                        @change="toggleSessionId(slot.id)"
+                                    />
+                                    <span class="font-semibold">{{ slot.slot_label }}</span>
+                                    <span class="mono text-[11px] opacity-80">{{ slot.time }}</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <p
+                    v-if="sessionModal.error"
+                    class="flex items-center gap-1.5 text-xs font-medium text-alfa"
+                >
+                    <AlertCircle class="h-3.5 w-3.5 shrink-0" /> {{ sessionModal.error }}
+                </p>
+            </div>
+            <template #footer>
+                <div class="btn-pair">
+                    <button
+                        type="button"
+                        class="btn btn-outline pair-item"
+                        style="--pair-index: 0"
+                        @click="sessionModal.open = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary pair-item"
+                        style="--pair-index: 1"
+                        :disabled="sessionModal.busy"
+                        @click="saveTeacherSessions"
+                    >
+                        <Loader2 v-if="sessionModal.busy" class="h-4 w-4 anim-spin" />
+                        Simpan Sesi
+                    </button>
+                </div>
             </template>
         </Modal>
     </AppShell>

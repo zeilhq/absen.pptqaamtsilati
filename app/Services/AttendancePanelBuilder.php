@@ -236,7 +236,9 @@ final class AttendancePanelBuilder
                     'teacher' => $row['teacher'],
                     'schedules' => $schedules,
                 ];
-            })->values();
+            })
+            ->filter(fn (array $row): bool => $row['schedules']->isNotEmpty())
+            ->values();
 
         $allowedTeacherIds = $filteredRows->map(fn (array $row): int => $row['teacher']->id)->all();
 

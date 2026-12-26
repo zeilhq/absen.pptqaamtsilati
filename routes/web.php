@@ -63,6 +63,7 @@ Route::middleware('auth')->group(function (): void {
         Route::put('groups/academic/{academicGroup}', [GroupController::class, 'updateAcademicGroup'])->name('groups.academic.update');
         Route::delete('groups/academic/{academicGroup}', [GroupController::class, 'destroyAcademicGroup'])->name('groups.academic.destroy');
         Route::put('groups/academic/{academicGroup}/teachers', [GroupController::class, 'assignTeachers'])->name('groups.academic.teachers');
+        Route::put('groups/academic/{academicGroup}/teachers/{teacher}/sessions', [GroupController::class, 'updateTeacherSessions'])->name('groups.teacher-sessions.update');
 
         Route::get('schedules', [ScheduleController::class, 'index'])->name('schedules.index');
         Route::post('schedules', [ScheduleController::class, 'store'])->name('schedules.store');
@@ -78,6 +79,7 @@ Route::middleware('auth')->group(function (): void {
 
         Route::get('leave-requests', [LeaveRequestController::class, 'index'])->name('leave-requests.index');
         Route::post('leave-requests/{teacherAttendance}/decide', [LeaveRequestController::class, 'decide'])->name('leave-requests.decide');
+        Route::post('leave-requests/{teacherAttendance}/revert', [LeaveRequestController::class, 'revert'])->name('leave-requests.revert');
 
         Route::get('monitoring', [MonitoringController::class, 'index'])->name('monitoring.index');
         Route::post('monitoring/alfa/{studentAttendance}/follow-up', [MonitoringController::class, 'followUp'])->name('monitoring.alfa.follow-up');
@@ -157,6 +159,7 @@ Route::middleware('auth')->group(function (): void {
 
         Route::get('leave-requests', [LeaveRequestController::class, 'index'])->name('leave-requests.index');
         Route::post('leave-requests/{teacherAttendance}/decide', [LeaveRequestController::class, 'decide'])->name('leave-requests.decide');
+        Route::post('leave-requests/{teacherAttendance}/revert', [LeaveRequestController::class, 'revert'])->name('leave-requests.revert');
 
         Route::get('monitoring', [MonitoringController::class, 'index'])->name('monitoring.index');
         Route::post('monitoring/alfa/{studentAttendance}/follow-up', [MonitoringController::class, 'followUp'])->name('monitoring.alfa.follow-up');

@@ -14,7 +14,6 @@ import {
 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import StatusChip from '@/components/StatusChip.vue';
-import WaBadge from '@/components/WaBadge.vue';
 import { approvalChip } from '@/lib/status';
 import { formatDate, formatDateTime, todayString } from '@/lib/format';
 import type { WaSummary } from '@/lib/types';
@@ -408,7 +407,6 @@ function submit() {
                                         :class="approvalChip(row.approval_status)"
                                         >{{ row.approval_label }}</span
                                     >
-                                    <WaBadge :wa="row.wa" />
                                 </div>
                                 <p
                                     class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"

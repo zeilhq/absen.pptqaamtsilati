@@ -163,6 +163,26 @@ body {
     background: #111113;
     color: #ffffff;
 }
+.theme-light .chip-neutral {
+    background: #efefed;
+    color: #27272a;
+}
+.theme-light .chip-warn {
+    background: #fef3c7;
+    color: #92400e;
+}
+.theme-light .chip-danger {
+    background: #fee2e2;
+    color: #991b1b;
+}
+.theme-light .chip-ok {
+    background: #dcfce7;
+    color: #166534;
+}
+.theme-light .chip-info {
+    background: #dbeafe;
+    color: #1e40af;
+}
 
 * {
     scrollbar-width: thin;

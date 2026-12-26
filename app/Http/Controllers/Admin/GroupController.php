@@ -4,17 +4,21 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\AssignAcademicGroupTeachersAction;
 use App\Actions\SyncTeachingGroupStudentsAction;
+use App\Enums\DayOfWeek;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicGroup;
 use App\Models\AcademicLevel;
+use App\Models\KbmSchedule;
 use App\Models\Student;
 use App\Models\StudentAttendance;
+use App\Models\TeacherKbmSession;
 use App\Models\TeachingGroup;
 use App\Models\User;
 use App\Support\Period;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -75,6 +79,46 @@ class GroupController extends Controller
             default => '/admin/groups',
         };
 
+        $academicSchedules = [];
+        if ($academicFilter) {
+            $rawSchedules = KbmSchedule::query()
+                ->where('academic_group_id', $academicFilter)
+                ->whereNull('teacher_id')
+                ->orderBy('day_of_week')
+                ->orderBy('start_time')
+                ->get(['id', 'day_of_week', 'start_time', 'end_time']);
+
+            foreach ($rawSchedules->groupBy('day_of_week') as $dayInt => $dayRows) {
+                $dayEnum = DayOfWeek::tryFrom((int) $dayInt);
+                $idx = 0;
+                $uniqueSlots = $dayRows->unique(
+                    fn (KbmSchedule $s): string => substr($s->start_time, 0, 5).'-'.substr($s->end_time, 0, 5),
+                )->sortBy('start_time')->values();
+
+                foreach ($uniqueSlots as $slot) {
+                    $idx++;
+                    $academicSchedules[] = [
+                        'id' => $slot->id,
+                        'day_of_week' => (int) $dayInt,
+                        'day_label' => $dayEnum?->label() ?? 'Hari '.$dayInt,
+                        'slot_label' => 'KBM '.$idx,
+                        'time' => $slot->timeRange(),
+                    ];
+                }
+            }
+        }
+
+        $teacherKbmSessions = [];
+        if ($academicFilter && Schema::hasTable('teacher_kbm_sessions')) {
+            $teacherKbmSessions = TeacherKbmSession::query()
+                ->where('academic_group_id', $academicFilter)
+                ->get(['teacher_id', 'kbm_schedule_ids'])
+                ->mapWithKeys(fn (TeacherKbmSession $row): array => [
+                    (string) $row->teacher_id => array_values(array_map('intval', $row->kbm_schedule_ids ?? [])),
+                ])
+                ->all();
+        }
+
         return Inertia::render('admin/Groups', [
             'readOnly' => $role !== UserRole::Admin,
             'baseUrl' => $baseUrl,
@@ -85,6 +129,8 @@ class GroupController extends Controller
                 'end_date' => $endDate,
             ],
             'selectedAcademicId' => $academicFilter,
+            'academicSchedules' => $academicSchedules,
+            'teacherKbmSessions' => $teacherKbmSessions,
             'academicGroups' => $academicGroups
                 ->map(fn (AcademicGroup $group): array => [
                     'id' => $group->id,
@@ -256,6 +302,50 @@ class GroupController extends Controller
         $group->teachers()->sync($teacherIds);
 
         return back()->with('success', 'Kelompok berhasil ditambahkan.');
+    }
+
+    public function updateTeacherSessions(Request $request, AcademicGroup $academicGroup, User $teacher): RedirectResponse
+    {
+        $data = $request->validate([
+            'mode' => ['required', Rule::in(['all', 'custom'])],
+            'kbm_schedule_ids' => ['nullable', 'array'],
+            'kbm_schedule_ids.*' => ['integer'],
+        ]);
+
+        if ($data['mode'] === 'all') {
+            TeacherKbmSession::query()
+                ->where('teacher_id', $teacher->id)
+                ->where('academic_group_id', $academicGroup->id)
+                ->delete();
+
+            return back()->with('success', "Sesi KBM {$teacher->name} dikembalikan ke semua sesi {$academicGroup->name}.");
+        }
+
+        $validIds = KbmSchedule::query()
+            ->where('academic_group_id', $academicGroup->id)
+            ->whereNull('teacher_id')
+            ->whereIn('id', array_map('intval', $data['kbm_schedule_ids'] ?? []))
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->values()
+            ->all();
+
+        $existing = TeacherKbmSession::query()
+            ->where('teacher_id', $teacher->id)
+            ->where('academic_group_id', $academicGroup->id)
+            ->first();
+
+        if ($existing) {
+            $existing->update(['kbm_schedule_ids' => $validIds]);
+        } else {
+            TeacherKbmSession::query()->create([
+                'teacher_id' => $teacher->id,
+                'academic_group_id' => $academicGroup->id,
+                'kbm_schedule_ids' => $validIds,
+            ]);
+        }
+
+        return back()->with('success', "Sesi KBM {$teacher->name} di {$academicGroup->name} berhasil disimpan (".count($validIds).' sesi).');
     }
 
     public function updateTeachingGroup(Request $request, TeachingGroup $teachingGroup): RedirectResponse

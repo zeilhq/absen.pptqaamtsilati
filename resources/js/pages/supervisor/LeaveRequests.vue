@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import {
     AlertCircle,
@@ -7,12 +7,12 @@ import {
     Check,
     Loader2,
     MessageSquareText,
+    RotateCcw,
     UserRound,
     X,
 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import StatusChip from '@/components/StatusChip.vue';
-import WaBadge from '@/components/WaBadge.vue';
 import { approvalChip } from '@/lib/status';
 import { formatDate, formatDateTime } from '@/lib/format';
 import type { WaSummary } from '@/lib/types';
@@ -47,11 +47,11 @@ const errors = reactive<Record<number, string>>({});
 const processingId = ref<number | null>(null);
 const shakeId = ref<number | null>(null);
 
-const tabs: Array<{ value: string; label: string; count: number }> = [
+const tabs = computed<Array<{ value: string; label: string; count: number }>>(() => [
     { value: 'pending', label: 'Menunggu ACC', count: props.counts.pending },
     { value: 'approved', label: 'Disetujui', count: props.counts.approved },
     { value: 'rejected', label: 'Ditolak', count: props.counts.rejected },
-];
+]);
 
 function setFilter(status: string) {
     if (status === props.statusFilter) {
@@ -96,6 +96,40 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                     bag.decision ??
                     Object.values(bag)[0] ??
                     'Gagal memproses pengajuan.';
+            },
+            onFinish: () => {
+                processingId.value = null;
+            },
+        },
+    );
+}
+
+function revertDecision(request: LeaveRow) {
+    if (processingId.value !== null) {
+        return;
+    }
+    if (
+        !window.confirm(
+            `Batalkan keputusan untuk ${request.teacher ?? 'pengajar ini'} dan kembalikan ke Menunggu ACC?`,
+        )
+    ) {
+        return;
+    }
+    errors[request.id] = '';
+    processingId.value = request.id;
+
+    const url = props.baseUrl
+        ? `${props.baseUrl}/${request.id}/revert`
+        : `/supervisor/leave-requests/${request.id}/revert`;
+
+    router.post(
+        url,
+        {},
+        {
+            preserveScroll: true,
+            onError: (bag: Record<string, string>) => {
+                errors[request.id] =
+                    bag.decision ?? Object.values(bag)[0] ?? 'Gagal membatalkan keputusan.';
             },
             onFinish: () => {
                 processingId.value = null;
@@ -170,7 +204,6 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                             <span class="chip" :class="approvalChip(request.approval_status)">{{
                                 request.approval_label
                             }}</span>
-                            <WaBadge :wa="request.wa" />
                         </div>
                         <p
                             class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
@@ -261,7 +294,22 @@ function decide(request: LeaveRow, decision: 'approved' | 'rejected') {
                         >
                             <span class="font-semibold">Catatan:</span> {{ request.approval_notes }}
                         </p>
+                        <p
+                            v-if="errors[request.id]"
+                            class="anim-rise flex items-center gap-1 text-xs font-semibold text-alfa"
+                        >
+                            <AlertCircle class="h-3.5 w-3.5" /> {{ errors[request.id] }}
+                        </p>
                     </div>
+                    <button
+                        type="button"
+                        class="btn btn-outline btn-motion !h-8 shrink-0 !px-3 text-xs"
+                        :disabled="processingId !== null"
+                        @click="revertDecision(request)"
+                    >
+                        <Loader2 v-if="processingId === request.id" class="h-3.5 w-3.5 anim-spin" />
+                        <RotateCcw v-else class="h-3.5 w-3.5" /> Batalkan
+                    </button>
                 </div>
             </article>
         </div>
