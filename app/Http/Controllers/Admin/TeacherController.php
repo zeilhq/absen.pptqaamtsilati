@@ -12,6 +12,7 @@ use App\Support\WaNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -32,28 +33,34 @@ class TeacherController extends Controller
     {
         $roles = array_map(fn (UserRole $role): string => $role->value, $this->managedRoles());
 
+        $hasPendingColumn = Schema::hasColumn('users', 'pending_approval');
+
         return Inertia::render('admin/Teachers', [
             'academics' => AcademicGroup::query()->orderBy('sort_order')->get(['id', 'name']),
-            'pendingRegistrations' => User::query()
-                ->where('pending_approval', true)
-                ->orderByDesc('created_at')
-                ->get()
-                ->map(fn (User $user): array => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'username' => $user->username,
-                    'email' => $user->email,
-                    'google_email' => $user->google_email,
-                    'google_avatar' => $user->google_avatar,
-                    'wa_number' => $user->wa_number,
-                    'position' => $user->position,
-                    'address' => $user->address,
-                    'pending_note' => $user->pending_note,
-                    'created_at' => $user->created_at?->toIso8601String(),
-                ])->all(),
+            'pendingRegistrations' => $hasPendingColumn
+                ? User::query()
+                    ->where('pending_approval', true)
+                    ->orderByDesc('created_at')
+                    ->get()
+                    ->map(fn (User $user): array => [
+                        'id' => $user->id,
+                        'name' => $user->name,
+                        'username' => $user->username,
+                        'email' => $user->email,
+                        'google_email' => $user->google_email,
+                        'google_avatar' => $user->google_avatar,
+                        'wa_number' => $user->wa_number,
+                        'position' => $user->position,
+                        'address' => $user->address,
+                        'pending_note' => $user->pending_note,
+                        'created_at' => $user->created_at?->toIso8601String(),
+                    ])->all()
+                : [],
             'teachers' => User::query()
                 ->whereIn('role', $roles)
-                ->where('pending_approval', false)
+                ->when($hasPendingColumn, fn ($query) => $query->where(function ($sub): void {
+                    $sub->where('pending_approval', false)->orWhereNull('pending_approval');
+                }))
                 ->with([
                     'teachingGroups:id,name,teacher_id',
                     'teachingGroups.students:id,name,nis',
@@ -174,7 +181,7 @@ class TeacherController extends Controller
             'mode' => ['required', Rule::in(['activate', 'merge'])],
             'role' => ['nullable', 'required_if:mode,activate', Rule::in($roles)],
             'academic_group_id' => ['nullable', 'integer', 'exists:academic_groups,id'],
-            'target_user_id' => ['nullable', 'required_if:mode,merge', 'integer', Rule::exists('users', 'id')->where('pending_approval', false)],
+            'target_user_id' => ['nullable', 'required_if:mode,merge', 'integer', Rule::exists('users', 'id')->where(fn ($q) => $q->where('pending_approval', false)->orWhereNull('pending_approval'))],
         ], [
             'role.required_if' => 'Pilih role untuk akun baru.',
             'target_user_id.required_if' => 'Pilih akun yang akan digabungkan.',
@@ -182,7 +189,9 @@ class TeacherController extends Controller
 
         if ($data['mode'] === 'merge') {
             $target = User::query()
-                ->where('pending_approval', false)
+                ->where(function ($sub): void {
+                    $sub->where('pending_approval', false)->orWhereNull('pending_approval');
+                })
                 ->findOrFail((int) $data['target_user_id']);
 
             if (User::query()->where('google_id', $teacher->google_id)->whereKeyNot($teacher->id)->whereKeyNot($target->id)->exists()) {

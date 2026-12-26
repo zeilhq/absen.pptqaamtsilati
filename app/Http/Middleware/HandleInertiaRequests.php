@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Support\Period;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Inertia\Middleware;
 
@@ -107,7 +108,7 @@ class HandleInertiaRequests extends Middleware
                     ->count()
                 : 0,
             'todayKbmSchedules' => fn () => $user ? $this->todayKbmSchedules() : [],
-            'pendingRegistrationsCount' => fn () => $user && $user->role === UserRole::Admin
+            'pendingRegistrationsCount' => fn () => $user && $user->role === UserRole::Admin && Schema::hasColumn('users', 'pending_approval')
                 ? User::query()->where('pending_approval', true)->count()
                 : 0,
         ];
@@ -271,7 +272,7 @@ class HandleInertiaRequests extends Middleware
             }
         }
 
-        if ($role === 'admin') {
+        if ($role === 'admin' && Schema::hasColumn('users', 'pending_approval')) {
             $pendingRegistrations = User::query()
                 ->where('pending_approval', true)
                 ->count();
