@@ -233,6 +233,10 @@ const unhandledAlfaCount = computed<number>(
     () => (page.props as { unhandledAlfaCount?: number }).unhandledAlfaCount ?? 0,
 );
 
+const pendingRegistrationsCount = computed<number>(
+    () => (page.props as { pendingRegistrationsCount?: number }).pendingRegistrationsCount ?? 0,
+);
+
 function hasRedDot(item: NavItem): boolean {
     if (
         pendingLeaveCount.value > 0 &&
@@ -249,6 +253,9 @@ function hasRedDot(item: NavItem): boolean {
     ) {
         return true;
     }
+    if (pendingRegistrationsCount.value > 0 && item.href === adminRoutes.teachers.index.url()) {
+        return true;
+    }
     return false;
 }
 
@@ -258,6 +265,9 @@ function redDotTitle(item: NavItem): string {
         item.href === supervisorRoutes.leaveRequests.index.url()
     ) {
         return `${pendingLeaveCount.value} izin pengajar menunggu ACC`;
+    }
+    if (item.href === adminRoutes.teachers.index.url()) {
+        return `${pendingRegistrationsCount.value} pendaftaran Google menunggu verifikasi`;
     }
     return `${unhandledAlfaCount.value} santri alfa belum ditindak hari ini`;
 }

@@ -159,6 +159,10 @@ class AiAgentController extends Controller
             return response()->json($this->agent->confirm($action, $request->user()));
         } catch (DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'Gagal memproses konfirmasi aksi: '.$e->getMessage()], 500);
         }
     }
 
@@ -166,11 +170,18 @@ class AiAgentController extends Controller
     {
         $password = (string) $request->validate(['password' => ['required', 'string']])['password'];
 
-        if (! $request->user()->isAdmin() || ! app(AiDataAccess::class)->authorize($request->user(), $password)) {
-            return response()->json(['message' => 'Password Admin tidak valid.'], 422);
-        }
+        try {
+            $user = $request->user();
+            if (! $user || ! $user->isAdmin() || ! app(AiDataAccess::class)->authorize($user, $password)) {
+                return response()->json(['message' => 'Password Admin tidak valid.'], 422);
+            }
 
-        return response()->json(['authorized' => true, 'expires_at' => now()->addMinutes(15)->toIso8601String()]);
+            return response()->json(['authorized' => true, 'expires_at' => now()->addMinutes(15)->toIso8601String()]);
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'Gagal mengaktifkan akses data: '.$e->getMessage()], 500);
+        }
     }
 
     public function cancel(Request $request, AiPendingAction $action): JsonResponse

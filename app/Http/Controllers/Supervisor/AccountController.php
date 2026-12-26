@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Supervisor;
 
 use App\Enums\UserRole;
+use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Controller;
 use App\Support\WaNumber;
 use Illuminate\Http\RedirectResponse;
@@ -33,6 +34,13 @@ class AccountController extends Controller
                 'email' => $user->email,
                 'wa_number' => $user->wa_number,
                 'address' => $user->address,
+            ],
+            'google' => [
+                'configured' => GoogleAuthController::isConfigured(),
+                'connected' => filled($user->google_id),
+                'email' => $user->google_email,
+                'avatar' => $user->google_avatar,
+                'connected_at' => $user->google_connected_at?->toIso8601String(),
             ],
         ]);
     }

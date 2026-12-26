@@ -20,20 +20,28 @@ use Illuminate\Support\Carbon;
  * @property string $email
  * @property UserRole $role
  * @property bool $is_active
+ * @property bool $pending_approval
+ * @property string|null $pending_note
  * @property string|null $wa_number
  * @property string|null $photo_path
  * @property string|null $position
  * @property string|null $division
  * @property string|null $address
  * @property string|null $telegram_chat_id
+ * @property string|null $google_id
+ * @property string|null $google_email
+ * @property string|null $google_avatar
+ * @property Carbon|null $google_connected_at
  * @property string $password
  * @property Carbon|null $email_verified_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 #[Fillable([
-    'name', 'username', 'email', 'role', 'is_active', 'wa_number', 'password', 'email_verified_at',
+    'name', 'username', 'email', 'role', 'is_active', 'pending_approval', 'pending_note',
+    'wa_number', 'password', 'email_verified_at',
     'photo_path', 'position', 'division', 'address', 'telegram_chat_id',
+    'google_id', 'google_email', 'google_avatar', 'google_connected_at',
 ])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -44,9 +52,11 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'google_connected_at' => 'datetime',
             'password' => 'hashed',
             'role' => UserRole::class,
             'is_active' => 'boolean',
+            'pending_approval' => 'boolean',
         ];
     }
 

@@ -18,6 +18,7 @@ use App\Http\Controllers\Akademik\MonitoringController as AkademikMonitoringCont
 use App\Http\Controllers\Akademik\ReportController as AkademikReportController;
 use App\Http\Controllers\Akademik\TeacherLeaveController;
 use App\Http\Controllers\Attendance\StudentAttendanceController;
+use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Pengajar\DashboardController as PengajarDashboardController;
 use App\Http\Controllers\Pengajar\ReportController as PengajarReportController;
@@ -39,9 +40,16 @@ Route::get('/', function () {
         : redirect()->route('login');
 })->name('home');
 
+Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
+Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
+Route::get('auth/google/register', [GoogleAuthController::class, 'showRegister'])->name('auth.google.register');
+Route::post('auth/google/register', [GoogleAuthController::class, 'storeRegister'])->name('auth.google.register.store');
+
 Route::middleware('auth')->group(function (): void {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('reports/students/{student}/pdf', [StudentReportController::class, 'pdf'])->name('reports.student-pdf');
+    Route::get('account/google/connect', [GoogleAuthController::class, 'connect'])->name('account.google.connect');
+    Route::delete('account/google/disconnect', [GoogleAuthController::class, 'disconnect'])->name('account.google.disconnect');
 
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function (): void {
         Route::get('dashboard', AdminDashboardController::class)->name('dashboard');
@@ -90,6 +98,8 @@ Route::middleware('auth')->group(function (): void {
         Route::put('teachers/{teacher}', [TeacherController::class, 'update'])->name('teachers.update');
         Route::put('teachers/{teacher}/password', [TeacherController::class, 'resetPassword'])->name('teachers.reset-password');
         Route::post('teachers/{teacher}/toggle-active', [TeacherController::class, 'toggleActive'])->name('teachers.toggle-active');
+        Route::post('teachers/{teacher}/approve-google', [TeacherController::class, 'approveGoogle'])->name('teachers.approve-google');
+        Route::delete('teachers/{teacher}/reject-google', [TeacherController::class, 'rejectGoogle'])->name('teachers.reject-google');
         Route::delete('teachers/{teacher}', [TeacherController::class, 'destroy'])->name('teachers.destroy');
 
         Route::get('academics', [AcademicController::class, 'index'])->name('academics.index');

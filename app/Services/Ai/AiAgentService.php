@@ -39,7 +39,7 @@ final class AiAgentService
 
         $conversation->touch();
 
-        AiMessage::query()->create([
+        $userMessage = AiMessage::query()->create([
             'ai_conversation_id' => $conversation->id,
             'role' => 'user',
             'content' => $message,
@@ -66,7 +66,15 @@ final class AiAgentService
         $toolsUsed = [];
 
         for ($round = 0; $round < $maxRounds; $round++) {
-            $response = $this->client->chat($messages, $definitions);
+            try {
+                $response = $this->client->chat($messages, $definitions);
+            } catch (Throwable $e) {
+                if ($round === 0 && $toolsUsed === []) {
+                    $userMessage->delete();
+                }
+
+                throw $e;
+            }
 
             if ($response->toolCalls === []) {
                 $final = trim((string) $response->content);
@@ -77,14 +85,22 @@ final class AiAgentService
             $messages[] = [
                 'role' => 'assistant',
                 'content' => $response->content,
-                'tool_calls' => array_map(fn (AiToolCall $call): array => [
-                    'id' => $call->id,
-                    'type' => 'function',
-                    'function' => [
-                        'name' => $call->name,
-                        'arguments' => json_encode($call->arguments, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    ],
-                ], $response->toolCalls),
+                'tool_calls' => array_map(function (AiToolCall $call): array {
+                    $payload = [
+                        'id' => $call->id,
+                        'type' => 'function',
+                        'function' => [
+                            'name' => $call->name,
+                            'arguments' => json_encode($call->arguments, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        ],
+                    ];
+
+                    if ($call->extraContent !== null) {
+                        $payload['extra_content'] = $call->extraContent;
+                    }
+
+                    return $payload;
+                }, $response->toolCalls),
             ];
 
             foreach ($response->toolCalls as $call) {

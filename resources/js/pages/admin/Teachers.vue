@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import {
     AlertCircle,
+    CheckCircle2,
     ChevronDown,
     KeyRound,
     Loader2,
@@ -12,7 +13,9 @@ import {
     Search,
     ShieldCheck,
     Trash2,
+    UserCheck,
     Users,
+    XCircle,
 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
 import Modal from '@/components/Modal.vue';
@@ -38,11 +41,100 @@ interface TeacherRow {
     academic_groups: Array<{ id: number; name: string }>;
 }
 
+interface PendingRegistration {
+    id: number;
+    name: string;
+    username: string;
+    email: string;
+    google_email: string | null;
+    google_avatar: string | null;
+    wa_number: string | null;
+    position: string | null;
+    address: string | null;
+    pending_note: string | null;
+    created_at: string | null;
+}
+
 const props = defineProps<{
     teachers: TeacherRow[];
+    pendingRegistrations?: PendingRegistration[];
     academics: Array<{ id: number; name: string }>;
     roleOptions: Array<{ value: string; label: string }>;
 }>();
+
+const verifyModal = reactive<{
+    open: boolean;
+    pending: PendingRegistration | null;
+    mode: 'activate' | 'merge';
+    role: string;
+    academic_group_id: string;
+    target_user_id: string;
+    busy: boolean;
+    error: string;
+}>({
+    open: false,
+    pending: null,
+    mode: 'activate',
+    role: 'pengajar',
+    academic_group_id: '',
+    target_user_id: '',
+    busy: false,
+    error: '',
+});
+
+function openVerify(item: PendingRegistration) {
+    verifyModal.pending = item;
+    verifyModal.mode = 'activate';
+    verifyModal.role = 'pengajar';
+    verifyModal.academic_group_id = props.academics[0] ? String(props.academics[0].id) : '';
+    verifyModal.target_user_id = '';
+    verifyModal.error = '';
+    verifyModal.open = true;
+}
+
+function submitVerify() {
+    if (!verifyModal.pending || verifyModal.busy) {
+        return;
+    }
+    if (verifyModal.mode === 'merge' && !verifyModal.target_user_id) {
+        verifyModal.error = 'Pilih akun tujuan yang akan digabungkan.';
+        return;
+    }
+    verifyModal.busy = true;
+    verifyModal.error = '';
+    router.post(
+        `/admin/teachers/${verifyModal.pending.id}/approve-google`,
+        {
+            mode: verifyModal.mode,
+            role: verifyModal.mode === 'activate' ? verifyModal.role : null,
+            academic_group_id:
+                verifyModal.mode === 'activate' && verifyModal.academic_group_id
+                    ? Number(verifyModal.academic_group_id)
+                    : null,
+            target_user_id:
+                verifyModal.mode === 'merge' ? Number(verifyModal.target_user_id) : null,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                verifyModal.open = false;
+            },
+            onError: (errors: Record<string, string>) => {
+                verifyModal.error = Object.values(errors)[0] ?? 'Gagal memverifikasi pendaftaran.';
+            },
+            onFinish: () => {
+                verifyModal.busy = false;
+            },
+        },
+    );
+}
+
+function rejectPending(item: PendingRegistration) {
+    if (!window.confirm(`Tolak dan hapus pendaftaran ${item.name} (${item.email})?`)) {
+        return;
+    }
+    router.delete(`/admin/teachers/${item.id}/reject-google`, { preserveScroll: true });
+}
 
 const page = usePage();
 const search = ref('');
@@ -303,6 +395,82 @@ const roleChip: Record<string, string> = {
                 <Plus class="h-4 w-4" /> Tambah Akun
             </button>
         </template>
+
+        <!-- Pending Google Sign-Up Verification -->
+        <section
+            v-if="pendingRegistrations && pendingRegistrations.length > 0"
+            class="card card-pad mb-4 space-y-3 border-izin/40"
+        >
+            <header class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="section-title flex items-center gap-2 text-ink">
+                        <UserCheck class="h-4 w-4 text-izin" />
+                        Pendaftaran Google Menunggu Verifikasi
+                    </h2>
+                    <p class="mt-0.5 text-xs text-muted">
+                        Tentukan role &amp; akademik untuk akun baru, atau gabungkan ke akun yang
+                        sudah ada.
+                    </p>
+                </div>
+                <span class="chip chip-izin text-[11px]">
+                    {{ pendingRegistrations.length }} menunggu
+                </span>
+            </header>
+
+            <div class="grid gap-2.5 md:grid-cols-2">
+                <div
+                    v-for="item in pendingRegistrations"
+                    :key="item.id"
+                    class="flex flex-col justify-between gap-3 rounded-[14px] border border-line bg-[color:var(--surface-2)] p-3.5"
+                >
+                    <div class="flex items-start gap-3">
+                        <img
+                            v-if="item.google_avatar"
+                            :src="item.google_avatar"
+                            :alt="item.name"
+                            class="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-line"
+                        />
+                        <div
+                            v-else
+                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface text-sm font-bold text-ink ring-1 ring-line"
+                        >
+                            {{ item.name.slice(0, 1).toUpperCase() }}
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-semibold text-ink">{{ item.name }}</p>
+                            <p class="mono truncate text-xs text-muted">
+                                {{ item.google_email ?? item.email }}
+                            </p>
+                            <p v-if="item.wa_number" class="mono mt-0.5 text-[11px] text-muted">
+                                WA: {{ item.wa_number }}
+                            </p>
+                            <p v-if="item.position" class="mt-0.5 text-[11px] text-ink">
+                                {{ item.position }}
+                            </p>
+                            <p v-if="item.pending_note" class="mt-1 text-[11px] text-muted">
+                                Catatan: "{{ item.pending_note }}"
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-end gap-2">
+                        <button
+                            type="button"
+                            class="btn btn-outline !h-8 !px-2.5 text-xs !text-alfa"
+                            @click="rejectPending(item)"
+                        >
+                            <XCircle class="h-3.5 w-3.5" /> Tolak
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-primary !h-8 !px-3 text-xs"
+                            @click="openVerify(item)"
+                        >
+                            <CheckCircle2 class="h-3.5 w-3.5" /> Verifikasi
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
 
         <div class="mb-3 flex flex-wrap items-center gap-2">
             <div class="relative min-w-[220px] flex-1 sm:max-w-sm">
@@ -621,6 +789,123 @@ const roleChip: Record<string, string> = {
                         @click="resetPassword"
                     >
                         <KeyRound class="h-4 w-4" /> Reset Sandi
+                    </button>
+                </div>
+            </template>
+        </Modal>
+
+        <Modal
+            :open="verifyModal.open"
+            title="Verifikasi Pendaftaran Google"
+            max-width="max-w-lg"
+            @close="verifyModal.open = false"
+        >
+            <div v-if="verifyModal.pending" class="space-y-4">
+                <div
+                    class="rounded-[12px] border border-line bg-[color:var(--surface-2)] p-3 text-xs"
+                >
+                    <p class="font-semibold text-ink">{{ verifyModal.pending.name }}</p>
+                    <p class="mono text-muted">
+                        {{ verifyModal.pending.google_email ?? verifyModal.pending.email }} ·
+                        @{{ verifyModal.pending.username }}
+                    </p>
+                    <p v-if="verifyModal.pending.wa_number" class="mono mt-0.5 text-muted">
+                        WA: {{ verifyModal.pending.wa_number }}
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        class="btn !justify-center text-xs"
+                        :class="verifyModal.mode === 'activate' ? 'btn-primary' : 'btn-outline'"
+                        @click="verifyModal.mode = 'activate'"
+                    >
+                        Aktifkan Akun Baru
+                    </button>
+                    <button
+                        type="button"
+                        class="btn !justify-center text-xs"
+                        :class="verifyModal.mode === 'merge' ? 'btn-primary' : 'btn-outline'"
+                        @click="verifyModal.mode = 'merge'"
+                    >
+                        Gabungkan ke Akun Ada
+                    </button>
+                </div>
+
+                <div v-if="verifyModal.mode === 'activate'" class="space-y-3">
+                    <div>
+                        <label class="label" for="verify-role">Role Akun</label>
+                        <select id="verify-role" v-model="verifyModal.role" class="select">
+                            <option v-for="r in roleOptions" :key="r.value" :value="r.value">
+                                {{ r.label }}
+                            </option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="label" for="verify-academic">Akademik (opsional)</label>
+                        <select
+                            id="verify-academic"
+                            v-model="verifyModal.academic_group_id"
+                            class="select"
+                        >
+                            <option value="">— Belum ditempatkan —</option>
+                            <option v-for="ac in academics" :key="ac.id" :value="String(ac.id)">
+                                {{ ac.name }}
+                            </option>
+                        </select>
+                    </div>
+                </div>
+
+                <div v-else class="space-y-2">
+                    <label class="label" for="verify-target">Pilih Akun Tujuan</label>
+                    <select
+                        id="verify-target"
+                        v-model="verifyModal.target_user_id"
+                        class="select"
+                    >
+                        <option value="">— Pilih pengguna —</option>
+                        <option v-for="t in teachers" :key="t.id" :value="String(t.id)">
+                            {{ t.name }} ({{ t.role_label }} · {{ t.email }})
+                        </option>
+                    </select>
+                    <p class="text-[11px] text-muted">
+                        Google ID &amp; email dari pendaftaran ini akan dipindahkan ke akun yang
+                        dipilih, lalu data pendaftaran sementara akan dihapus.
+                    </p>
+                </div>
+
+                <p
+                    v-if="verifyModal.error"
+                    class="flex items-center gap-1.5 text-xs font-medium text-alfa"
+                >
+                    <AlertCircle class="h-3.5 w-3.5 shrink-0" /> {{ verifyModal.error }}
+                </p>
+            </div>
+            <template #footer>
+                <div class="btn-pair">
+                    <button
+                        type="button"
+                        class="btn btn-outline pair-item"
+                        style="--pair-index: 0"
+                        @click="verifyModal.open = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-primary pair-item"
+                        style="--pair-index: 1"
+                        :disabled="verifyModal.busy"
+                        @click="submitVerify"
+                    >
+                        <Loader2 v-if="verifyModal.busy" class="h-4 w-4 anim-spin" />
+                        <CheckCircle2 v-else class="h-4 w-4" />
+                        {{
+                            verifyModal.mode === 'merge'
+                                ? 'Gabungkan Akun'
+                                : 'Verifikasi & Aktifkan'
+                        }}
                     </button>
                 </div>
             </template>

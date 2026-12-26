@@ -3,6 +3,8 @@
 namespace App\Services\Ai;
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
@@ -34,7 +36,16 @@ final class OpenAiCompatibleClient implements AiClient
             ->post($url, $payload);
 
         if ($response->failed()) {
-            throw new RuntimeException('Layanan AI gagal merespons (HTTP '.$response->status().').');
+            $errorDetail = $this->extractErrorMessage($response->json(), $response->body());
+            Log::warning('AI provider request failed', [
+                'status' => $response->status(),
+                'url' => $url,
+                'model' => $payload['model'],
+                'error' => $errorDetail,
+            ]);
+
+            $suffix = $errorDetail !== '' ? ': '.$errorDetail : '.';
+            throw new RuntimeException('Layanan AI gagal merespons (HTTP '.$response->status().', model: '.$payload['model'].')'.$suffix);
         }
 
         $message = $response->json('choices.0.message');
@@ -47,11 +58,15 @@ final class OpenAiCompatibleClient implements AiClient
 
         foreach (($message['tool_calls'] ?? []) as $index => $call) {
             $arguments = json_decode((string) ($call['function']['arguments'] ?? '{}'), true);
+            $extraContent = isset($call['extra_content']) && is_array($call['extra_content'])
+                ? $call['extra_content']
+                : null;
 
             $toolCalls[] = new AiToolCall(
                 (string) ($call['id'] ?? 'call_'.$index),
                 (string) ($call['function']['name'] ?? ''),
                 is_array($arguments) ? $arguments : [],
+                $extraContent,
             );
         }
 
@@ -59,5 +74,25 @@ final class OpenAiCompatibleClient implements AiClient
             isset($message['content']) && is_string($message['content']) ? $message['content'] : null,
             $toolCalls,
         );
+    }
+
+    private function extractErrorMessage(mixed $json, string $body): string
+    {
+        $message = null;
+
+        if (is_array($json)) {
+            $message = $json['error']['message']
+                ?? $json[0]['error']['message']
+                ?? $json['message']
+                ?? null;
+        }
+
+        if (is_string($message) && trim($message) !== '') {
+            return Str::limit(trim($message), 300);
+        }
+
+        $plain = trim(preg_replace('/\s+/', ' ', $body) ?? '');
+
+        return $plain !== '' ? Str::limit($plain, 300) : '';
     }
 }

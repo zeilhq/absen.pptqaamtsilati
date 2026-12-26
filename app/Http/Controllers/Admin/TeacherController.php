@@ -34,8 +34,26 @@ class TeacherController extends Controller
 
         return Inertia::render('admin/Teachers', [
             'academics' => AcademicGroup::query()->orderBy('sort_order')->get(['id', 'name']),
+            'pendingRegistrations' => User::query()
+                ->where('pending_approval', true)
+                ->orderByDesc('created_at')
+                ->get()
+                ->map(fn (User $user): array => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'username' => $user->username,
+                    'email' => $user->email,
+                    'google_email' => $user->google_email,
+                    'google_avatar' => $user->google_avatar,
+                    'wa_number' => $user->wa_number,
+                    'position' => $user->position,
+                    'address' => $user->address,
+                    'pending_note' => $user->pending_note,
+                    'created_at' => $user->created_at?->toIso8601String(),
+                ])->all(),
             'teachers' => User::query()
                 ->whereIn('role', $roles)
+                ->where('pending_approval', false)
                 ->with([
                     'teachingGroups:id,name,teacher_id',
                     'teachingGroups.students:id,name,nis',
@@ -59,6 +77,8 @@ class TeacherController extends Controller
                         'position' => $user->position,
                         'division' => $user->division,
                         'address' => $user->address,
+                        'google_connected' => filled($user->google_id),
+                        'google_email' => $user->google_email,
                         'photo_url' => $user->photo_path ? Storage::disk('public')->url($user->photo_path) : null,
                         'teaching_groups_count' => $user->teaching_groups_count,
                         'academic_groups_count' => $user->academic_group_memberships_count,
@@ -143,6 +163,79 @@ class TeacherController extends Controller
         $teacher->update(['is_active' => ! $teacher->is_active]);
 
         return back()->with('success', $teacher->is_active ? 'Akun diaktifkan.' : 'Akun dinonaktifkan.');
+    }
+
+    public function approveGoogle(Request $request, User $teacher): RedirectResponse
+    {
+        abort_unless($teacher->pending_approval, 404);
+
+        $roles = array_map(fn (UserRole $role): string => $role->value, $this->managedRoles());
+        $data = $request->validate([
+            'mode' => ['required', Rule::in(['activate', 'merge'])],
+            'role' => ['nullable', 'required_if:mode,activate', Rule::in($roles)],
+            'academic_group_id' => ['nullable', 'integer', 'exists:academic_groups,id'],
+            'target_user_id' => ['nullable', 'required_if:mode,merge', 'integer', Rule::exists('users', 'id')->where('pending_approval', false)],
+        ], [
+            'role.required_if' => 'Pilih role untuk akun baru.',
+            'target_user_id.required_if' => 'Pilih akun yang akan digabungkan.',
+        ]);
+
+        if ($data['mode'] === 'merge') {
+            $target = User::query()
+                ->where('pending_approval', false)
+                ->findOrFail((int) $data['target_user_id']);
+
+            if (User::query()->where('google_id', $teacher->google_id)->whereKeyNot($teacher->id)->whereKeyNot($target->id)->exists()) {
+                return back()->with('error', 'Akun Google ini sudah terhubung dengan akun lain.');
+            }
+
+            $googlePayload = [
+                'google_id' => $teacher->google_id,
+                'google_email' => $teacher->google_email,
+                'google_avatar' => $teacher->google_avatar,
+                'google_connected_at' => $teacher->google_connected_at ?? now(),
+            ];
+
+            if (! $target->wa_number && $teacher->wa_number) {
+                $googlePayload['wa_number'] = $teacher->wa_number;
+            }
+            if (! $target->address && $teacher->address) {
+                $googlePayload['address'] = $teacher->address;
+            }
+
+            $pendingName = $teacher->name;
+            $googleEmail = $teacher->google_email ?? $teacher->email;
+            $teacher->delete();
+            $target->update($googlePayload);
+
+            return back()->with('success', "Pendaftaran {$pendingName} ({$googleEmail}) digabungkan ke akun {$target->name}.");
+        }
+
+        $teacher->update([
+            'role' => $data['role'],
+            'is_active' => true,
+            'pending_approval' => false,
+            'pending_note' => null,
+        ]);
+
+        if (! empty($data['academic_group_id'])) {
+            AcademicGroupTeacher::query()->firstOrCreate([
+                'academic_group_id' => (int) $data['academic_group_id'],
+                'teacher_id' => $teacher->id,
+            ]);
+        }
+
+        return back()->with('success', "Akun {$teacher->name} berhasil diverifikasi dan diaktifkan.");
+    }
+
+    public function rejectGoogle(User $teacher): RedirectResponse
+    {
+        abort_unless($teacher->pending_approval, 404);
+
+        $name = $teacher->name;
+        $teacher->delete();
+
+        return back()->with('success', "Pendaftaran {$name} ditolak dan dihapus.");
     }
 
     public function destroy(User $teacher): RedirectResponse

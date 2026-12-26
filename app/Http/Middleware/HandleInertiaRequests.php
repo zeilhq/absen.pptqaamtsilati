@@ -13,6 +13,7 @@ use App\Models\SupervisorNote;
 use App\Models\TeacherAttendance;
 use App\Models\TeacherSubstitution;
 use App\Models\TeachingGroup;
+use App\Models\User;
 use App\Support\Period;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -106,6 +107,9 @@ class HandleInertiaRequests extends Middleware
                     ->count()
                 : 0,
             'todayKbmSchedules' => fn () => $user ? $this->todayKbmSchedules() : [],
+            'pendingRegistrationsCount' => fn () => $user && $user->role === UserRole::Admin
+                ? User::query()->where('pending_approval', true)->count()
+                : 0,
         ];
     }
 
@@ -262,6 +266,23 @@ class HandleInertiaRequests extends Middleware
                         'akademik' => '/akademik/leave-requests',
                         default => '/admin/attendance/pengajar',
                     },
+                    'tone' => 'izin',
+                ];
+            }
+        }
+
+        if ($role === 'admin') {
+            $pendingRegistrations = User::query()
+                ->where('pending_approval', true)
+                ->count();
+
+            if ($pendingRegistrations > 0) {
+                $items[] = [
+                    'key' => 'pending_registrations',
+                    'title' => 'Pendaftaran Google Menunggu Verifikasi',
+                    'description' => "{$pendingRegistrations} akun baru menunggu persetujuan & penentuan role.",
+                    'count' => $pendingRegistrations,
+                    'href' => '/admin/teachers',
                     'tone' => 'izin',
                 ];
             }
