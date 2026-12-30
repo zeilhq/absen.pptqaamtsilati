@@ -30,6 +30,7 @@ final class RecordTeacherAttendanceAction
             'attendance_date' => ['required', 'date'],
             'status' => [$unrecord ? 'nullable' : 'required', Rule::in(['hadir', 'alfa', 'izin'])],
             'reason' => ['nullable', 'string', 'max:500'],
+            'class_notes' => ['nullable', 'string', 'max:500'],
         ])->validate();
 
         $date = CarbonImmutable::parse($data['attendance_date'])->toDateString();
@@ -59,9 +60,18 @@ final class RecordTeacherAttendanceAction
             )
             ->first();
 
+        $reason = array_key_exists('reason', $input)
+            ? (filled($data['reason'] ?? null) ? trim((string) $data['reason']) : null)
+            : $attendance?->reason;
+
+        $classNotes = array_key_exists('class_notes', $input)
+            ? (filled($data['class_notes'] ?? null) ? trim((string) $data['class_notes']) : null)
+            : $attendance?->class_notes;
+
         $values = [
             'status' => $data['status'],
-            'reason' => filled($data['reason'] ?? null) ? trim((string) $data['reason']) : null,
+            'reason' => $reason,
+            'class_notes' => $classNotes,
             'source' => AttendanceSource::SupervisorInput,
             'approval_status' => ApprovalStatus::Approved,
             'input_by' => $actor->id,

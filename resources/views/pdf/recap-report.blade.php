@@ -159,6 +159,73 @@
         @endif
     @endif
 
+    @if ($meta['type'] === 'pengajar' && ! empty($meta['options']['include_absence_notes']))
+        <div class="section-title">Keterangan Absen Pengajar</div>
+        @if (count($teacher_absence_notes ?? []) === 0)
+            <div class="empty">Tidak ada keterangan absen pengajar pada periode ini.</div>
+        @else
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Tanggal</th>
+                        <th>Pengajar</th>
+                        <th>Sesi</th>
+                        <th>Status</th>
+                        <th>Keterangan Kondisi Kelas / Catatan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($teacher_absence_notes as $row)
+                        <tr>
+                            <td>{{ $row['date'] }}</td>
+                            <td>{{ $row['teacher'] }}</td>
+                            <td>{{ $row['time'] ? $row['time'].' WIB' : '-' }}</td>
+                            <td>{{ $row['status_label'] }}</td>
+                            <td>
+                                @if (! empty($row['class_notes']))
+                                    <div>{{ $row['class_notes'] }}</div>
+                                @endif
+                                @if (! empty($row['reason']))
+                                    <div class="muted" style="font-size: 8.5px;">Alasan: {{ $row['reason'] }}</div>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    @endif
+
+    @if ($meta['type'] === 'pengajar' && ! empty($meta['options']['include_leave_notes']))
+        <div class="section-title">Keterangan Izin Pengajar</div>
+        @if (count($teacher_leave_notes ?? []) === 0)
+            <div class="empty">Tidak ada keterangan izin pengajar pada periode ini.</div>
+        @else
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Tanggal</th>
+                        <th>Pengajar</th>
+                        <th>Sesi</th>
+                        <th>Alasan Izin</th>
+                        <th>Catatan ACC</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($teacher_leave_notes as $row)
+                        <tr>
+                            <td>{{ $row['date'] }}</td>
+                            <td>{{ $row['teacher'] }}</td>
+                            <td>{{ $row['time'] ? $row['time'].' WIB' : '-' }}</td>
+                            <td>{{ $row['reason'] ?: '-' }}</td>
+                            <td>{{ $row['approval_notes'] ?: '-' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    @endif
+
     @if (count($notes) > 0)
         <div class="section-title">Catatan Absensi &amp; Setoran</div>
         <table class="data">

@@ -7,10 +7,12 @@ import {
     Check,
     GraduationCap,
     Loader2,
+    MoreVertical,
     UserCheck,
     Users,
 } from 'lucide-vue-next';
 import AppShell from '@/layouts/AppShell.vue';
+import Modal from '@/components/Modal.vue';
 import SlidingTabs from '@/components/SlidingTabs.vue';
 import { todayString } from '@/lib/format';
 import adminAttendanceRoutes from '@/routes/admin/attendance';
@@ -22,6 +24,7 @@ interface ScheduleRecord {
     status: string;
     status_label: string;
     reason: string | null;
+    class_notes: string | null;
     approval_status: string;
     approval_label: string;
 }
@@ -45,6 +48,7 @@ interface RecordRow {
     status: string;
     status_label: string;
     reason: string | null;
+    class_notes: string | null;
     source: string;
     source_label: string;
     approval_status: string;
@@ -92,6 +96,78 @@ const selectedHolidayLabel = computed(() => {
 const busyKey = ref<string | null>(null);
 const error = ref('');
 const selectedTime = ref<string>('');
+const draftNotes = ref<Record<string, string>>({});
+const dirtyNoteKeys = ref<Record<string, boolean>>({});
+const noteModal = ref<{
+    open: boolean;
+    key: string;
+    teacherName: string;
+    scheduleTime: string;
+}>({
+    open: false,
+    key: '',
+    teacherName: '',
+    scheduleTime: '',
+});
+
+function noteKey(teacherId: number, scheduleId: number | null): string {
+    return `${teacherId}|${scheduleId ?? 'none'}`;
+}
+
+function getNoteValue(teacherId: number, scheduleId: number | null, saved?: string | null): string {
+    const key = noteKey(teacherId, scheduleId);
+    if (dirtyNoteKeys.value[key] || key in draftNotes.value) {
+        return draftNotes.value[key] ?? '';
+    }
+    return saved ?? '';
+}
+
+function hasNote(teacherId: number, scheduleId: number | null, saved?: string | null): boolean {
+    return getNoteValue(teacherId, scheduleId, saved).trim().length > 0;
+}
+
+function openNoteModal(
+    teacherId: number,
+    teacherName: string,
+    scheduleId: number | null,
+    scheduleTime: string,
+    saved?: string | null,
+) {
+    const key = noteKey(teacherId, scheduleId);
+    if (!(key in draftNotes.value) && !dirtyNoteKeys.value[key]) {
+        draftNotes.value[key] = saved ?? '';
+    }
+    noteModal.value = {
+        open: true,
+        key,
+        teacherName,
+        scheduleTime,
+    };
+}
+
+function updateActiveNote(value: string) {
+    const key = noteModal.value.key;
+    if (!key) {
+        return;
+    }
+    draftNotes.value[key] = value;
+    dirtyNoteKeys.value[key] = true;
+}
+
+watch(
+    () => props.rows,
+    (rows) => {
+        for (const row of rows) {
+            for (const schedule of row.schedules) {
+                const key = noteKey(row.teacher.id, schedule.id);
+                if (!dirtyNoteKeys.value[key]) {
+                    draftNotes.value[key] = schedule.record?.class_notes ?? '';
+                }
+            }
+        }
+    },
+    { immediate: true },
+);
 
 const scheduleTabs = computed(() => {
     const times = new Set<string>();
@@ -177,16 +253,21 @@ function quickRecord(
     teacherId: number,
     scheduleId: number | null,
     status: 'hadir' | 'izin' | 'alfa',
-    reason: string | null = null,
     currentStatus?: string,
+    savedNote?: string | null,
 ) {
     const key = `${teacherId}|${scheduleId ?? 'none'}|${status}`;
     if (busyKey.value !== null) {
         return;
     }
+    const rowKey = noteKey(teacherId, scheduleId);
+    const noteText = getNoteValue(teacherId, scheduleId, savedNote).trim();
+    const savedText = (savedNote ?? '').trim();
+    const noteChanged = noteText !== savedText;
+
     error.value = '';
     busyKey.value = key;
-    const unrecord = currentStatus === status;
+    const unrecord = currentStatus === status && !noteChanged;
 
     router.post(
         storeUrl.value,
@@ -195,12 +276,16 @@ function quickRecord(
             kbm_schedule_id: scheduleId,
             attendance_date: props.date,
             status,
-            reason,
+            class_notes: noteText || null,
             unrecord,
         },
         {
             preserveScroll: true,
             preserveState: true,
+            onSuccess: () => {
+                delete dirtyNoteKeys.value[rowKey];
+                draftNotes.value[rowKey] = unrecord ? '' : noteText;
+            },
             onError: (errors: Record<string, string>) => {
                 error.value = Object.values(errors)[0] ?? 'Gagal menyimpan absensi pengajar.';
             },
@@ -454,7 +539,7 @@ const buttons: Array<{ value: 'hadir' | 'izin' | 'alfa'; label: string }> = [
                                     {{ schedule.time }}
                                 </span>
                                 <div
-                                    class="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-1.5"
+                                    class="grid w-full grid-cols-[1fr_1fr_1fr_auto] gap-2 sm:flex sm:w-auto sm:items-center sm:gap-1.5"
                                 >
                                     <button
                                         v-for="btn in buttons"
@@ -468,8 +553,8 @@ const buttons: Array<{ value: 'hadir' | 'izin' | 'alfa'; label: string }> = [
                                                 row.teacher.id,
                                                 schedule.id,
                                                 btn.value,
-                                                null,
                                                 schedule.record?.status,
+                                                schedule.record?.class_notes,
                                             )
                                         "
                                     >
@@ -483,12 +568,47 @@ const buttons: Array<{ value: 'hadir' | 'izin' | 'alfa'; label: string }> = [
                                         />
                                         {{ btn.label }}
                                     </button>
+                                    <button
+                                        type="button"
+                                        class="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[9px] border border-line bg-[color:var(--surface-2)] text-muted transition-colors hover:border-[color:var(--ink)]/30 hover:text-ink sm:h-8 sm:w-8"
+                                        :title="
+                                            hasNote(
+                                                row.teacher.id,
+                                                schedule.id,
+                                                schedule.record?.class_notes,
+                                            )
+                                                ? 'Lihat / ubah keterangan kondisi kelas'
+                                                : 'Tambah keterangan kondisi kelas (opsional)'
+                                        "
+                                        :aria-label="`Keterangan kondisi kelas ${row.teacher.name}`"
+                                        @click="
+                                            openNoteModal(
+                                                row.teacher.id,
+                                                row.teacher.name,
+                                                schedule.id,
+                                                schedule.time,
+                                                schedule.record?.class_notes,
+                                            )
+                                        "
+                                    >
+                                        <MoreVertical class="h-4 w-4" />
+                                        <span
+                                            v-if="
+                                                hasNote(
+                                                    row.teacher.id,
+                                                    schedule.id,
+                                                    schedule.record?.class_notes,
+                                                )
+                                            "
+                                            class="absolute top-1 right-1 h-2 w-2 rounded-full bg-[color:var(--accent)]"
+                                        />
+                                    </button>
                                 </div>
                             </div>
                         </div>
                         <div
                             v-else
-                            class="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-1.5"
+                            class="grid w-full grid-cols-[1fr_1fr_1fr_auto] gap-2 sm:flex sm:w-auto sm:items-center sm:gap-1.5"
                         >
                             <button
                                 v-for="btn in buttons"
@@ -505,11 +625,59 @@ const buttons: Array<{ value: 'hadir' | 'izin' | 'alfa'; label: string }> = [
                                 />
                                 {{ btn.label }}
                             </button>
+                            <button
+                                type="button"
+                                class="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[9px] border border-line bg-[color:var(--surface-2)] text-muted transition-colors hover:border-[color:var(--ink)]/30 hover:text-ink sm:h-8 sm:w-8"
+                                :aria-label="`Keterangan kondisi kelas ${row.teacher.name}`"
+                                @click="
+                                    openNoteModal(
+                                        row.teacher.id,
+                                        row.teacher.name,
+                                        null,
+                                        'Tanpa jadwal khusus',
+                                        null,
+                                    )
+                                "
+                            >
+                                <MoreVertical class="h-4 w-4" />
+                                <span
+                                    v-if="hasNote(row.teacher.id, null, null)"
+                                    class="absolute top-1 right-1 h-2 w-2 rounded-full bg-[color:var(--accent)]"
+                                />
+                            </button>
                         </div>
                     </div>
                 </div>
             </section>
 
         </div>
+
+        <Modal
+            :open="noteModal.open"
+            title="Keterangan Kondisi Kelas"
+            :subtitle="`${noteModal.teacherName}${noteModal.scheduleTime ? ` · ${noteModal.scheduleTime}` : ''}`"
+            max-width="max-w-md"
+            @close="noteModal.open = false"
+        >
+            <div class="space-y-2">
+                <label class="label" for="class-notes-input">
+                    Keterangan <span class="normal-case text-muted">(opsional)</span>
+                </label>
+                <textarea
+                    id="class-notes-input"
+                    :value="draftNotes[noteModal.key] ?? ''"
+                    rows="4"
+                    maxlength="500"
+                    class="textarea"
+                    placeholder="Contoh: Kelas kondusif, santri aktif, dimulai tepat waktu…"
+                    @input="updateActiveNote(($event.target as HTMLTextAreaElement).value)"
+                />
+                <p class="text-[11px] text-muted">
+                    Opsional. Keterangan akan ikut tersimpan saat Anda menekan tombol
+                    <strong>Hadir</strong>, <strong>Izin</strong>, atau <strong>Alfa</strong> di
+                    halaman depan.
+                </p>
+            </div>
+        </Modal>
     </AppShell>
 </template>

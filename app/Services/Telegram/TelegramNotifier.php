@@ -207,29 +207,37 @@ final class TelegramNotifier
 
     public function groupChanged(string $signature, string $line, User $actor): void
     {
+        $changedAt = now()->locale('id')->translatedFormat('l, j F Y H:i').' WIB';
+        $actorLabel = $actor->name.' ('.$actor->role->label().')';
+
         $html = '<b>Perubahan Pembagian Kelompok</b>'."\n"
-            .e($line)."\n"
-            .'Diubah oleh: '.e($actor->name);
+            .'Perubahan: '.e($line)."\n"
+            .'Diubah oleh: '.e($actorLabel)."\n"
+            .'Waktu: '.e($changedAt);
 
         $this->notify(
             TelegramEventType::GroupChanged,
             "group:{$signature}",
             $html,
-            ['digest_line' => e($line).' — oleh '.e($actor->name)],
+            ['digest_line' => e($line).' — oleh '.e($actorLabel).' ('.e($changedAt).')'],
         );
     }
 
     public function scheduleChanged(string $signature, string $line, User $actor): void
     {
+        $changedAt = now()->locale('id')->translatedFormat('l, j F Y H:i').' WIB';
+        $actorLabel = $actor->name.' ('.$actor->role->label().')';
+
         $html = '<b>Perubahan Jam KBM</b>'."\n"
-            .e($line)."\n"
-            .'Diubah oleh: '.e($actor->name);
+            .'Perubahan: '.e($line)."\n"
+            .'Diubah oleh: '.e($actorLabel)."\n"
+            .'Waktu: '.e($changedAt);
 
         $this->notify(
             TelegramEventType::ScheduleChanged,
             "schedule:{$signature}",
             $html,
-            ['digest_line' => e($line).' — oleh '.e($actor->name)],
+            ['digest_line' => e($line).' — oleh '.e($actorLabel).' ('.e($changedAt).')'],
         );
     }
 

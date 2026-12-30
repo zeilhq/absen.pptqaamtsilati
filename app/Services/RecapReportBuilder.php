@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\ApprovalStatus;
+use App\Enums\AttendanceSource;
 use App\Models\AcademicGroup;
 use App\Models\KbmHoliday;
 use App\Models\KbmSchedule;
@@ -140,7 +141,7 @@ final class RecapReportBuilder
             $rows = [];
         }
 
-        $notes = ! empty($filters['include_notes'])
+        $notes = ($type !== 'pengajar' && ! empty($filters['include_notes']))
             ? (clone $studentQuery)->with(['student:id,nis,name', 'teachingGroup:id,name', 'schedule'])->orderByDesc('attendance_date')->limit(200)->get()
                 ->map(fn (StudentAttendance $a): array => [
                     'date' => $a->attendance_date?->toDateString(),
@@ -170,6 +171,54 @@ final class RecapReportBuilder
                 ->sortByDesc('date')
                 ->values()
                 ->all()
+            : [];
+
+        $teacherAbsenceNotes = ($type === 'pengajar' && ! empty($filters['include_absence_notes']))
+            ? (clone $teacherQuery)
+                ->with(['teacher:id,name', 'schedule:id,start_time,end_time'])
+                ->where(function (Builder $query): void {
+                    $query->where(function (Builder $q): void {
+                        $q->whereNotNull('class_notes')->where('class_notes', '!=', '');
+                    })->orWhere(function (Builder $q): void {
+                        $q->where('status', '!=', 'izin')
+                            ->whereNotNull('reason')
+                            ->where('reason', '!=', '');
+                    });
+                })
+                ->orderByDesc('attendance_date')
+                ->orderByDesc('id')
+                ->limit(200)
+                ->get()
+                ->map(fn (TeacherAttendance $a): array => [
+                    'date' => $a->attendance_date?->toDateString(),
+                    'time' => $a->schedule?->timeRange(),
+                    'teacher' => $a->teacher?->name ?? '-',
+                    'status' => $a->status->value,
+                    'status_label' => $a->status->label(),
+                    'class_notes' => $a->class_notes,
+                    'reason' => $a->status->value !== 'izin' ? $a->reason : null,
+                ])->all()
+            : [];
+
+        $teacherLeaveNotes = ($type === 'pengajar' && ! empty($filters['include_leave_notes']))
+            ? (clone $teacherQuery)
+                ->with(['teacher:id,name', 'schedule:id,start_time,end_time'])
+                ->where(function (Builder $query): void {
+                    $query->where('status', 'izin')
+                        ->orWhere('source', AttendanceSource::AcademicRequest);
+                })
+                ->orderByDesc('attendance_date')
+                ->orderByDesc('id')
+                ->limit(200)
+                ->get()
+                ->map(fn (TeacherAttendance $a): array => [
+                    'date' => $a->attendance_date?->toDateString(),
+                    'time' => $a->schedule?->timeRange(),
+                    'teacher' => $a->teacher?->name ?? '-',
+                    'reason' => $a->reason,
+                    'approval_notes' => $a->approval_notes,
+                    'source_label' => $a->source->label(),
+                ])->all()
             : [];
 
         $tests = ! empty($filters['include_tests'])
@@ -221,6 +270,8 @@ final class RecapReportBuilder
                 'generated_at' => now()->locale('id')->translatedFormat('j F Y H:i').' WIB',
                 'options' => [
                     'include_notes' => (bool) ($filters['include_notes'] ?? false),
+                    'include_absence_notes' => (bool) ($filters['include_absence_notes'] ?? false),
+                    'include_leave_notes' => (bool) ($filters['include_leave_notes'] ?? false),
                     'include_tests' => (bool) ($filters['include_tests'] ?? false),
                     'include_promotions' => (bool) ($filters['include_promotions'] ?? false),
                 ],
@@ -231,6 +282,8 @@ final class RecapReportBuilder
             'alfa_students' => $alfaStudents,
             'alfa_teachers' => $alfaTeachers,
             'notes' => $notes,
+            'teacher_absence_notes' => $teacherAbsenceNotes,
+            'teacher_leave_notes' => $teacherLeaveNotes,
             'tests' => $tests,
             'promotions' => $promotions,
             'filters' => [

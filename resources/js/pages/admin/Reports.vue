@@ -18,6 +18,8 @@ interface Filters {
     teaching_group_id: number | null;
     teacher_id: number | null;
     include_notes: boolean;
+    include_absence_notes: boolean;
+    include_leave_notes: boolean;
     include_tests: boolean;
     include_promotions: boolean;
 }
@@ -69,7 +71,8 @@ const needsStudent = computed(() => !isSupervisorScope.value && form.type === 's
 const needsGroup = computed(
     () => !isSupervisorScope.value && ['kelompok', 'pengajar', 'alfa'].includes(form.type),
 );
-const needsTeacher = computed(() => !isSupervisorScope.value && form.type === 'pengajar');
+const isTeacherReport = computed(() => form.type === 'pengajar');
+const needsTeacher = computed(() => form.type === 'pengajar');
 
 const query = computed<Record<string, string | number>>(() => {
     const q: Record<string, string | number> = {
@@ -81,9 +84,14 @@ const query = computed<Record<string, string | number>>(() => {
     if (form.academic_group_id) q.academic_group_id = form.academic_group_id;
     if (form.teaching_group_id) q.teaching_group_id = form.teaching_group_id;
     if (form.teacher_id) q.teacher_id = form.teacher_id;
-    if (form.include_notes) q.include_notes = 1;
-    if (form.include_tests) q.include_tests = 1;
-    if (form.include_promotions) q.include_promotions = 1;
+    if (isTeacherReport.value) {
+        if (form.include_absence_notes) q.include_absence_notes = 1;
+        if (form.include_leave_notes) q.include_leave_notes = 1;
+    } else {
+        if (form.include_notes) q.include_notes = 1;
+        if (form.include_tests) q.include_tests = 1;
+        if (form.include_promotions) q.include_promotions = 1;
+    }
     return q;
 });
 
@@ -119,6 +127,8 @@ watch(
         form.teaching_group_id,
         form.teacher_id,
         form.include_notes,
+        form.include_absence_notes,
+        form.include_leave_notes,
         form.include_tests,
         form.include_promotions,
     ],
@@ -489,30 +499,50 @@ async function downloadImage() {
                 </div>
 
                 <div class="space-y-1.5 border-t border-line pt-3">
-                    <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
-                        <input
-                            v-model="form.include_notes"
-                            type="checkbox"
-                            class="h-4 w-4 rounded accent-[var(--accent)]"
-                        />
-                        Sertakan catatan absensi & setoran
-                    </label>
-                    <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
-                        <input
-                            v-model="form.include_tests"
-                            type="checkbox"
-                            class="h-4 w-4 rounded accent-[var(--accent)]"
-                        />
-                        Sertakan riwayat hasil tes
-                    </label>
-                    <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
-                        <input
-                            v-model="form.include_promotions"
-                            type="checkbox"
-                            class="h-4 w-4 rounded accent-[var(--accent)]"
-                        />
-                        Sertakan riwayat kenaikan tingkat
-                    </label>
+                    <template v-if="isTeacherReport">
+                        <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                            <input
+                                v-model="form.include_absence_notes"
+                                type="checkbox"
+                                class="h-4 w-4 rounded accent-[var(--accent)]"
+                            />
+                            Sertakan keterangan absen
+                        </label>
+                        <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                            <input
+                                v-model="form.include_leave_notes"
+                                type="checkbox"
+                                class="h-4 w-4 rounded accent-[var(--accent)]"
+                            />
+                            Sertakan keterangan izin
+                        </label>
+                    </template>
+                    <template v-else>
+                        <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                            <input
+                                v-model="form.include_notes"
+                                type="checkbox"
+                                class="h-4 w-4 rounded accent-[var(--accent)]"
+                            />
+                            Sertakan catatan absensi & setoran
+                        </label>
+                        <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                            <input
+                                v-model="form.include_tests"
+                                type="checkbox"
+                                class="h-4 w-4 rounded accent-[var(--accent)]"
+                            />
+                            Sertakan riwayat hasil tes
+                        </label>
+                        <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                            <input
+                                v-model="form.include_promotions"
+                                type="checkbox"
+                                class="h-4 w-4 rounded accent-[var(--accent)]"
+                            />
+                            Sertakan riwayat kenaikan tingkat
+                        </label>
+                    </template>
                 </div>
 
                 <div class="flex flex-col gap-2 border-t border-line pt-3">

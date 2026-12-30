@@ -24,6 +24,7 @@ interface HistoryRow {
     status: string;
     status_label: string;
     reason: string | null;
+    class_notes?: string | null;
 }
 
 interface TeacherRow {
@@ -584,7 +585,12 @@ function initials(name: string): string {
                                     · {{ item.time }} WIB
                                 </span>
                             </p>
+                            <p v-if="item.class_notes" class="mt-1 rounded-lg bg-[color:var(--surface-2)] px-2.5 py-1.5 text-[11px] leading-relaxed text-ink">
+                                <span class="font-semibold text-muted">Kondisi kelas:</span>
+                                {{ item.class_notes }}
+                            </p>
                             <p v-if="item.reason" class="mt-0.5 text-[11px] text-muted">
+                                {{ item.status === 'izin' ? 'Alasan izin:' : 'Keterangan:' }}
                                 {{ item.reason }}
                             </p>
                         </div>

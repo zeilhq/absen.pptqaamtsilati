@@ -202,6 +202,11 @@ Route::middleware('auth')->group(function (): void {
         Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store');
         Route::get('teacher-monitoring', [AkademikMonitoringController::class, 'teachers'])->name('teacher-monitoring.index');
         Route::get('student-monitoring', [GroupController::class, 'index'])->name('student-monitoring.index');
+        Route::post('groups/teaching', [GroupController::class, 'storeTeachingGroup'])->name('groups.teaching.store');
+        Route::put('groups/teaching/{teachingGroup}', [GroupController::class, 'updateTeachingGroup'])->name('groups.teaching.update');
+        Route::delete('groups/teaching/{teachingGroup}', [GroupController::class, 'destroyTeachingGroup'])->name('groups.teaching.destroy');
+        Route::put('groups/teaching/{teachingGroup}/students', [GroupController::class, 'syncStudents'])->name('groups.teaching.students');
+        Route::put('groups/academic/{academicGroup}/teachers/{teacher}/sessions', [GroupController::class, 'updateTeacherSessions'])->name('groups.teacher-sessions.update');
         Route::get('monitoring', [MonitoringController::class, 'index'])->name('monitoring.index');
         Route::get('tests', [TestController::class, 'index'])->name('tests.index');
         Route::post('tests', [TestController::class, 'store'])->name('tests.store');

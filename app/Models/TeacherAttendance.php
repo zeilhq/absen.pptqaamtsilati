@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $attendance_date
  * @property AttendanceStatus $status
  * @property string|null $reason
+ * @property string|null $class_notes
  * @property AttendanceSource $source
  * @property ApprovalStatus $approval_status
  * @property int $input_by
@@ -26,7 +27,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $approval_notes
  */
 #[Fillable([
-    'teacher_id', 'kbm_schedule_id', 'attendance_date', 'status', 'reason', 'source',
+    'teacher_id', 'kbm_schedule_id', 'attendance_date', 'status', 'reason', 'class_notes', 'source',
     'approval_status', 'input_by', 'approved_by', 'approval_notes',
 ])]
 class TeacherAttendance extends Model

@@ -126,6 +126,8 @@ class ReportController extends Controller
             'teaching_group_id' => $request->integer('teaching_group_id') ?: null,
             'teacher_id' => $request->integer('teacher_id') ?: null,
             'include_notes' => $request->boolean('include_notes'),
+            'include_absence_notes' => $request->boolean('include_absence_notes'),
+            'include_leave_notes' => $request->boolean('include_leave_notes'),
             'include_tests' => $request->boolean('include_tests'),
             'include_promotions' => $request->boolean('include_promotions'),
         ];

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Supervisor;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Services\RecapReportBuilder;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
@@ -29,7 +30,12 @@ class ReportController extends Controller
                 'students' => [],
                 'academicGroups' => [],
                 'teachingGroups' => [],
-                'teachers' => [],
+                'teachers' => User::query()
+                    ->where('role', 'pengajar')
+                    ->orderBy('name')
+                    ->get(['id', 'name'])
+                    ->map(fn (User $u): array => ['id' => $u->id, 'label' => $u->name])
+                    ->all(),
             ],
         ]);
     }
@@ -86,8 +92,10 @@ class ReportController extends Controller
             'student_id' => null,
             'academic_group_id' => null,
             'teaching_group_id' => null,
-            'teacher_id' => null,
+            'teacher_id' => $request->integer('teacher_id') ?: null,
             'include_notes' => $request->boolean('include_notes'),
+            'include_absence_notes' => $request->boolean('include_absence_notes'),
+            'include_leave_notes' => $request->boolean('include_leave_notes'),
             'include_tests' => $request->boolean('include_tests'),
             'include_promotions' => $request->boolean('include_promotions'),
         ];

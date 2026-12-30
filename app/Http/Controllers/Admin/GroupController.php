@@ -15,6 +15,7 @@ use App\Models\StudentAttendance;
 use App\Models\TeacherKbmSession;
 use App\Models\TeachingGroup;
 use App\Models\User;
+use App\Services\Telegram\TelegramNotifier;
 use App\Support\Period;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,8 +33,7 @@ class GroupController extends Controller
         $role = $user?->role;
         $allowedAcademicIds = [];
         if ($role === UserRole::Akademik && $user) {
-            $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
-            $allowedAcademicIds = $ledIds !== [] ? $ledIds : $user->academicGroupIds();
+            $allowedAcademicIds = $this->allowedAcademicIds($user);
         }
 
         $academicGroups = AcademicGroup::query()
@@ -120,9 +120,10 @@ class GroupController extends Controller
         }
 
         return Inertia::render('admin/Groups', [
-            'readOnly' => $role !== UserRole::Admin,
+            'readOnly' => $role === UserRole::Supervisor,
+            'groupEndpointBase' => $role === UserRole::Akademik ? '/akademik/groups' : '/admin/groups',
             'baseUrl' => $baseUrl,
-            'pageTitle' => $role === UserRole::Akademik ? 'Monitor Santri' : null,
+            'pageTitle' => $role === UserRole::Akademik ? 'Kelompok Pengajar & Santri' : null,
             'period' => $period->toArray(),
             'dateRange' => [
                 'start_date' => $startDate,
@@ -277,7 +278,7 @@ class GroupController extends Controller
         ]);
     }
 
-    public function storeTeachingGroup(Request $request): RedirectResponse
+    public function storeTeachingGroup(Request $request, TelegramNotifier $telegram): RedirectResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -287,6 +288,9 @@ class GroupController extends Controller
             'teacher_ids' => ['nullable', 'array'],
             'teacher_ids.*' => ['integer', Rule::exists('users', 'id')],
         ]);
+
+        $academicId = isset($data['academic_group_id']) ? (int) $data['academic_group_id'] : null;
+        $this->ensureAcademicAccess($request, $academicId);
 
         $teacherIds = $this->resolveTeacherIds($data);
         if ($teacherIds === []) {
@@ -295,22 +299,46 @@ class GroupController extends Controller
 
         $group = TeachingGroup::query()->create([
             'name' => $data['name'],
-            'academic_group_id' => $data['academic_group_id'] ?? null,
+            'academic_group_id' => $academicId,
             'academic_level_id' => $data['academic_level_id'] ?? null,
             'teacher_id' => $teacherIds[0],
         ]);
         $group->teachers()->sync($teacherIds);
+        $group->load(['academicGroup:id,name', 'teachers:id,name']);
+
+        $teacherNames = $group->teachers->pluck('name')->implode(', ') ?: '-';
+        $academicName = $group->academicGroup?->name ?? 'Tanpa akademik';
+        $line = "Tambah kelompok pengajar {$group->name} ({$academicName}) — Pengajar: {$teacherNames}";
+        $telegram->groupChanged(
+            "teaching:{$group->id}:create:".substr(sha1($line), 0, 10),
+            $line,
+            $request->user(),
+        );
 
         return back()->with('success', 'Kelompok berhasil ditambahkan.');
     }
 
-    public function updateTeacherSessions(Request $request, AcademicGroup $academicGroup, User $teacher): RedirectResponse
+    public function updateTeacherSessions(Request $request, AcademicGroup $academicGroup, User $teacher, TelegramNotifier $telegram): RedirectResponse
     {
+        $this->ensureAcademicAccess($request, $academicGroup->id);
+
         $data = $request->validate([
             'mode' => ['required', Rule::in(['all', 'custom'])],
             'kbm_schedule_ids' => ['nullable', 'array'],
             'kbm_schedule_ids.*' => ['integer'],
         ]);
+
+        $scheduleCatalog = $this->scheduleLabelsForAcademic($academicGroup->id);
+
+        $existing = TeacherKbmSession::query()
+            ->where('teacher_id', $teacher->id)
+            ->where('academic_group_id', $academicGroup->id)
+            ->first();
+
+        $beforeIds = $existing ? array_values(array_map('intval', $existing->kbm_schedule_ids ?? [])) : null;
+        $beforeLabel = $beforeIds === null
+            ? 'Semua sesi'
+            : ($beforeIds === [] ? 'Tidak ada sesi' : $this->formatScheduleIds($beforeIds, $scheduleCatalog));
 
         if ($data['mode'] === 'all') {
             TeacherKbmSession::query()
@@ -318,38 +346,62 @@ class GroupController extends Controller
                 ->where('academic_group_id', $academicGroup->id)
                 ->delete();
 
-            return back()->with('success', "Sesi KBM {$teacher->name} dikembalikan ke semua sesi {$academicGroup->name}.");
-        }
-
-        $validIds = KbmSchedule::query()
-            ->where('academic_group_id', $academicGroup->id)
-            ->whereNull('teacher_id')
-            ->whereIn('id', array_map('intval', $data['kbm_schedule_ids'] ?? []))
-            ->pluck('id')
-            ->map(fn ($id): int => (int) $id)
-            ->values()
-            ->all();
-
-        $existing = TeacherKbmSession::query()
-            ->where('teacher_id', $teacher->id)
-            ->where('academic_group_id', $academicGroup->id)
-            ->first();
-
-        if ($existing) {
-            $existing->update(['kbm_schedule_ids' => $validIds]);
+            $afterIds = null;
+            $afterLabel = 'Semua sesi';
+            $message = "Sesi KBM {$teacher->name} dikembalikan ke semua sesi {$academicGroup->name}.";
         } else {
-            TeacherKbmSession::query()->create([
-                'teacher_id' => $teacher->id,
-                'academic_group_id' => $academicGroup->id,
-                'kbm_schedule_ids' => $validIds,
-            ]);
+            $validIds = KbmSchedule::query()
+                ->where('academic_group_id', $academicGroup->id)
+                ->whereNull('teacher_id')
+                ->whereIn('id', array_map('intval', $data['kbm_schedule_ids'] ?? []))
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->values()
+                ->all();
+
+            if ($existing) {
+                $existing->update(['kbm_schedule_ids' => $validIds]);
+            } else {
+                TeacherKbmSession::query()->create([
+                    'teacher_id' => $teacher->id,
+                    'academic_group_id' => $academicGroup->id,
+                    'kbm_schedule_ids' => $validIds,
+                ]);
+            }
+
+            $afterIds = $validIds;
+            $afterLabel = $validIds === [] ? 'Tidak ada sesi' : $this->formatScheduleIds($validIds, $scheduleCatalog);
+            $message = "Sesi KBM {$teacher->name} di {$academicGroup->name} berhasil disimpan (".count($validIds).' sesi).';
         }
 
-        return back()->with('success', "Sesi KBM {$teacher->name} di {$academicGroup->name} berhasil disimpan (".count($validIds).' sesi).');
+        $diffParts = [];
+        if ($beforeIds !== null && $afterIds !== null) {
+            $added = array_values(array_diff($afterIds, $beforeIds));
+            $removed = array_values(array_diff($beforeIds, $afterIds));
+            if ($added !== []) {
+                $diffParts[] = 'tambah: '.$this->formatScheduleIds($added, $scheduleCatalog);
+            }
+            if ($removed !== []) {
+                $diffParts[] = 'hapus: '.$this->formatScheduleIds($removed, $scheduleCatalog);
+            }
+        }
+
+        $line = "Sesi KBM {$teacher->name} ({$academicGroup->name}): {$beforeLabel} → {$afterLabel}"
+            .($diffParts !== [] ? ' ('.implode('; ', $diffParts).')' : '');
+
+        $telegram->scheduleChanged(
+            "teacher_session:{$academicGroup->id}:{$teacher->id}:".substr(sha1(json_encode([$beforeIds, $afterIds]).now()->format('YmdHis')), 0, 12),
+            $line,
+            $request->user(),
+        );
+
+        return back()->with('success', $message);
     }
 
-    public function updateTeachingGroup(Request $request, TeachingGroup $teachingGroup): RedirectResponse
+    public function updateTeachingGroup(Request $request, TeachingGroup $teachingGroup, TelegramNotifier $telegram): RedirectResponse
     {
+        $this->ensureAcademicAccess($request, $teachingGroup->academic_group_id);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'academic_group_id' => ['nullable', 'integer', 'exists:academic_groups,id'],
@@ -359,14 +411,23 @@ class GroupController extends Controller
             'teacher_ids.*' => ['integer', Rule::exists('users', 'id')],
         ]);
 
+        $newAcademicId = isset($data['academic_group_id']) ? (int) $data['academic_group_id'] : null;
+        $this->ensureAcademicAccess($request, $newAcademicId);
+
         $teacherIds = $this->resolveTeacherIds($data);
         if ($teacherIds === []) {
             return back()->withErrors(['teacher_ids' => 'Pilih minimal 1 pengajar untuk kelompok ini.']);
         }
 
+        $teachingGroup->load(['academicGroup:id,name', 'teachers:id,name']);
+        $oldName = $teachingGroup->name;
+        $oldAcademic = $teachingGroup->academicGroup?->name ?? 'Tanpa akademik';
+        $oldTeachers = $teachingGroup->teachers->pluck('name')->sort()->values()->all();
+        $oldTeacherIds = $teachingGroup->teachers->pluck('id')->map(fn ($id): int => (int) $id)->sort()->values()->all();
+
         $payload = [
             'name' => $data['name'],
-            'academic_group_id' => $data['academic_group_id'] ?? null,
+            'academic_group_id' => $newAcademicId,
             'teacher_id' => $teacherIds[0],
         ];
         if (array_key_exists('academic_level_id', $data)) {
@@ -375,6 +436,41 @@ class GroupController extends Controller
 
         $teachingGroup->update($payload);
         $teachingGroup->teachers()->sync($teacherIds);
+        $teachingGroup->load(['academicGroup:id,name', 'teachers:id,name']);
+
+        $newAcademic = $teachingGroup->academicGroup?->name ?? 'Tanpa akademik';
+        $newTeachers = $teachingGroup->teachers->pluck('name')->sort()->values()->all();
+        $newTeacherIds = $teachingGroup->teachers->pluck('id')->map(fn ($id): int => (int) $id)->sort()->values()->all();
+
+        $changes = [];
+        if ($oldName !== $teachingGroup->name) {
+            $changes[] = "nama: {$oldName} → {$teachingGroup->name}";
+        }
+        if ($oldAcademic !== $newAcademic) {
+            $changes[] = "akademik: {$oldAcademic} → {$newAcademic}";
+        }
+        if ($oldTeacherIds !== $newTeacherIds) {
+            $added = User::query()->whereIn('id', array_diff($newTeacherIds, $oldTeacherIds))->pluck('name')->all();
+            $removed = User::query()->whereIn('id', array_diff($oldTeacherIds, $newTeacherIds))->pluck('name')->all();
+            $teacherParts = [];
+            if ($added !== []) {
+                $teacherParts[] = 'tambah: '.implode(', ', $added);
+            }
+            if ($removed !== []) {
+                $teacherParts[] = 'hapus: '.implode(', ', $removed);
+            }
+            $changes[] = 'pengajar: '.(implode(', ', $oldTeachers) ?: '-').' → '.(implode(', ', $newTeachers) ?: '-')
+                .($teacherParts !== [] ? ' ('.implode('; ', $teacherParts).')' : '');
+        }
+
+        $line = "Perbarui kelompok pengajar {$teachingGroup->name} ({$newAcademic})"
+            .($changes !== [] ? ' — '.implode('; ', $changes) : ' — tanpa perubahan data utama');
+
+        $telegram->groupChanged(
+            "teaching:{$teachingGroup->id}:update:".substr(sha1($line.now()->format('YmdHis')), 0, 12),
+            $line,
+            $request->user(),
+        );
 
         return back()->with('success', 'Kelompok berhasil diperbarui.');
     }
@@ -397,19 +493,32 @@ class GroupController extends Controller
         return array_values(array_unique(array_filter($ids)));
     }
 
-    public function destroyTeachingGroup(TeachingGroup $teachingGroup): RedirectResponse
+    public function destroyTeachingGroup(Request $request, TeachingGroup $teachingGroup, TelegramNotifier $telegram): RedirectResponse
     {
+        $this->ensureAcademicAccess($request, $teachingGroup->academic_group_id);
+
         if (StudentAttendance::query()->where('teaching_group_id', $teachingGroup->id)->exists()) {
             return back()->with('error', 'Kelompok pengajar sudah memiliki riwayat absensi sehingga tidak dapat dihapus.');
         }
 
+        $teachingGroup->loadMissing('academicGroup:id,name');
+        $line = "Hapus kelompok pengajar {$teachingGroup->name} (".($teachingGroup->academicGroup?->name ?? 'Tanpa akademik').')';
+        $groupId = $teachingGroup->id;
         $teachingGroup->delete();
+
+        $telegram->groupChanged(
+            "teaching:{$groupId}:delete:".substr(sha1($line.now()->format('YmdHis')), 0, 12),
+            $line,
+            $request->user(),
+        );
 
         return back()->with('success', 'Kelompok pengajar berhasil dihapus.');
     }
 
     public function syncStudents(Request $request, TeachingGroup $teachingGroup, SyncTeachingGroupStudentsAction $action): RedirectResponse
     {
+        $this->ensureAcademicAccess($request, $teachingGroup->academic_group_id);
+
         $data = $request->validate([
             'student_ids' => ['present', 'array'],
             'student_ids.*' => ['integer', 'exists:students,id'],
@@ -418,6 +527,69 @@ class GroupController extends Controller
         $action->handle($teachingGroup, $data['student_ids'], $request->user());
 
         return back()->with('success', 'Anggota kelompok pengajar berhasil diperbarui.');
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function allowedAcademicIds(User $user): array
+    {
+        $ledIds = $user->ledAcademicGroups()->pluck('id')->all();
+
+        return array_values(array_map('intval', $ledIds !== [] ? $ledIds : $user->academicGroupIds()));
+    }
+
+    private function ensureAcademicAccess(Request $request, ?int $academicGroupId): void
+    {
+        $user = $request->user();
+        if (! $user || $user->role !== UserRole::Akademik) {
+            return;
+        }
+
+        abort_unless(
+            $academicGroupId !== null && in_array($academicGroupId, $this->allowedAcademicIds($user), true),
+            403,
+            'Anda tidak memiliki akses untuk mengubah kelompok di akademik ini.',
+        );
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function scheduleLabelsForAcademic(int $academicGroupId): array
+    {
+        $labels = [];
+        $rawSchedules = KbmSchedule::query()
+            ->where('academic_group_id', $academicGroupId)
+            ->whereNull('teacher_id')
+            ->orderBy('day_of_week')
+            ->orderBy('start_time')
+            ->get(['id', 'day_of_week', 'start_time', 'end_time']);
+
+        foreach ($rawSchedules->groupBy('day_of_week') as $dayInt => $dayRows) {
+            $dayLabel = DayOfWeek::tryFrom((int) $dayInt)?->label() ?? 'Hari '.$dayInt;
+            $idx = 0;
+            foreach ($dayRows->sortBy('start_time')->values() as $slot) {
+                $idx++;
+                $labels[(int) $slot->id] = "{$dayLabel} KBM {$idx} ({$slot->timeRange()})";
+            }
+        }
+
+        return $labels;
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @param  array<int, string>  $catalog
+     */
+    private function formatScheduleIds(array $ids, array $catalog): string
+    {
+        $parts = [];
+        foreach ($ids as $id) {
+            $parts[] = $catalog[$id] ?? "Sesi #{$id}";
+        }
+
+        return implode(', ', $parts);
     }
 
     public function storeAcademicGroup(Request $request): RedirectResponse

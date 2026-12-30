@@ -96,6 +96,7 @@ interface AcademicScheduleOption {
 
 const props = defineProps<{
     readOnly?: boolean;
+    groupEndpointBase?: string;
     baseUrl?: string;
     pageTitle?: string | null;
     period: { label: string };
@@ -108,6 +109,8 @@ const props = defineProps<{
     teachers: TeacherOption[];
     students: StudentOption[];
 }>();
+
+const endpointBase = computed(() => props.groupEndpointBase ?? '/admin/groups');
 
 const sessionModal = reactive<{
     open: boolean;
@@ -199,7 +202,7 @@ function saveTeacherSessions() {
     sessionModal.busy = true;
     sessionModal.error = '';
     router.put(
-        `/admin/groups/academic/${sessionModal.academicId}/teachers/${sessionModal.teacherId}/sessions`,
+        `${endpointBase.value}/academic/${sessionModal.academicId}/teachers/${sessionModal.teacherId}/sessions`,
         {
             mode: sessionModal.mode,
             kbm_schedule_ids: sessionModal.mode === 'custom' ? sessionModal.selectedIds : [],
@@ -372,15 +375,15 @@ function saveGroup() {
         },
     };
     if (tgForm.id) {
-        router.put(groupRoutes.teaching.update.url(tgForm.id), payload, options);
+        router.put(`${endpointBase.value}/teaching/${tgForm.id}`, payload, options);
     } else {
-        router.post(groupRoutes.teaching.store.url(), payload, options);
+        router.post(`${endpointBase.value}/teaching`, payload, options);
     }
 }
 
 function deleteGroup(group: TeachingGroupRow) {
     if (window.confirm(`Hapus kelompok ${group.name}?`)) {
-        router.delete(groupRoutes.teaching.destroy.url(group.id), { preserveScroll: true });
+        router.delete(`${endpointBase.value}/teaching/${group.id}`, { preserveScroll: true });
     }
 }
 
@@ -463,7 +466,7 @@ function saveMembers() {
         return;
     }
     router.put(
-        groupRoutes.teaching.students.url(memberForm.group.id),
+        `${endpointBase.value}/teaching/${memberForm.group.id}/students`,
         { student_ids: memberForm.selected },
         {
             preserveScroll: true,
@@ -1420,7 +1423,7 @@ function applyAnalysisFilter() {
                 <p class="text-xs text-muted">
                     Pengaturan ini bersifat <strong>rutin mingguan</strong> untuk
                     <strong>{{ currentAcademicName }}</strong> dan berlaku terus hingga diubah
-                    kembali oleh Admin.
+                    kembali.
                 </p>
 
                 <div class="grid grid-cols-2 gap-2">

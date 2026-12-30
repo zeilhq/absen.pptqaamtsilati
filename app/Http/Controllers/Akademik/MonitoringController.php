@@ -144,6 +144,7 @@ class MonitoringController extends Controller
                     'status' => $r->status->value,
                     'status_label' => $r->status->label(),
                     'reason' => $r->reason,
+                    'class_notes' => $r->class_notes,
                 ])->all(),
             ];
         })->values()->all();
